@@ -170,6 +170,7 @@ function drawWorld(g, view, scene, opts = {}) {
       drawBean(g, b.x, b.y + bob, 1.6, '#ffd700', '#b8860b');
     } else drawBean(g, b.x, b.y + bob, 1, '#8d5a3b', '#5d3a24');
   }
+  for (const n of scene.npcs || []) if (inView(n.x, n.y)) drawBadCar(g, n, now);
   for (const c of scene.cars) if (inView(c.x, c.y)) {
     if (c.boost) drawBoost(g, c.x, c.y, c.a, now);
     drawCar(g, c.x, c.y, c.a, c.color, c.mine, c.status, now, c.big);
@@ -203,6 +204,41 @@ function drawBean(g, x, y, s, c1, c2) {
   g.fillStyle = c1; g.beginPath(); g.ellipse(0, 0, 8, 5.5, 0, 0, 7); g.fill();
   g.strokeStyle = c2; g.lineWidth = 1.5; g.beginPath(); g.arc(0, -1, 4, 0.3, 2.8); g.stroke();
   g.fillStyle = 'rgba(255,255,255,0.5)'; g.beginPath(); g.ellipse(-3, -2, 2.5, 1.3, -0.3, 0, 7); g.fill();
+  g.restore();
+}
+// 😈 나쁜 방귀차 (보라색, 뿔, 화난 눈, 초록 냄새)
+const npcAng = [];
+function drawBadCar(g, n, now) {
+  const stunned = n.stun > 0;
+  const a = (n.d >= 0 ? ANG[n.d] : 0) + (stunned ? now / 90 : 0);
+  g.save(); g.translate(n.x, n.y);
+  // 냄새 기운
+  g.fillStyle = stunned ? 'rgba(180,180,255,0.25)' : `rgba(120,200,40,${0.22 + Math.sin(now / 160 + n.x) * 0.08})`;
+  g.beginPath(); g.arc(0, 0, 28, 0, 7); g.fill();
+  g.save(); g.rotate(a);
+  g.fillStyle = 'rgba(0,0,0,0.3)'; roundRect(g, -16, -11, 34, 26, [6, 6, 6, 6]); g.fill();
+  g.fillStyle = '#111';
+  for (const [wx, wy] of [[-11, -14], [8, -14], [-11, 10], [8, 10]]) { roundRect(g, wx, wy, 9, 5, [2, 2, 2, 2]); g.fill(); }
+  g.fillStyle = stunned ? '#7e6b9e' : '#4a148c'; roundRect(g, -17, -11, 34, 22, [6, 10, 10, 6]); g.fill();
+  g.strokeStyle = '#000'; g.lineWidth = 2; g.stroke();
+  // 뿔
+  g.fillStyle = '#d50000';
+  g.beginPath(); g.moveTo(2, -10); g.lineTo(-4, -18); g.lineTo(-1, -9); g.fill();
+  g.beginPath(); g.moveTo(2, 10); g.lineTo(-4, 18); g.lineTo(-1, 9); g.fill();
+  // 화난 눈
+  for (const ey of [-5, 5]) {
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(9, ey, 4, 0, 7); g.fill();
+    g.fillStyle = stunned ? '#000' : '#d50000'; g.beginPath(); g.arc(10.5, ey, 2, 0, 7); g.fill();
+  }
+  g.strokeStyle = '#000'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(5, -10); g.lineTo(13, -6); g.stroke();
+  g.beginPath(); g.moveTo(5, 10); g.lineTo(13, 6); g.stroke();
+  g.restore();
+  g.textAlign = 'center'; g.font = 'bold 12px "Malgun Gothic", sans-serif';
+  const label = stunned ? `💫 ${n.stun.toFixed(1)}초` : '😈 나쁜 방귀차';
+  const w = g.measureText(label).width + 10;
+  g.fillStyle = stunned ? 'rgba(60,60,120,0.8)' : 'rgba(120,0,40,0.85)'; roundRect(g, -w / 2, -40, w, 17, [8, 8, 8, 8]); g.fill();
+  g.fillStyle = '#fff'; g.fillText(label, 0, -27.5);
   g.restore();
 }
 // 🚩 깃발 (펄럭펄럭)
@@ -278,6 +314,10 @@ function drawMinimap(g, x, y, w, h, scene) {
   for (const b of scene.beans) {
     if (b.flag) { g.fillStyle = '#ff1744'; g.beginPath(); g.moveTo(x + b.x * sx - 3, y + b.y * sy + 4); g.lineTo(x + b.x * sx - 3, y + b.y * sy - 5); g.lineTo(x + b.x * sx + 5, y + b.y * sy - 2); g.closePath(); g.fill(); continue; }
     g.fillStyle = b.gold ? '#ffd700' : '#fff8'; g.fillRect(x + b.x * sx - 1, y + b.y * sy - 1, b.gold ? 4 : 2, b.gold ? 4 : 2);
+  }
+  for (const n of scene.npcs || []) {
+    g.fillStyle = n.stun > 0 ? '#9fa8da' : '#d500f9'; g.strokeStyle = '#000'; g.lineWidth = 1.5;
+    g.beginPath(); g.rect(x + n.x * sx - 4, y + n.y * sy - 4, 8, 8); g.fill(); g.stroke();
   }
   for (const c of scene.cars) {
     g.fillStyle = c.color; g.strokeStyle = c.mine ? '#fff' : '#000'; g.lineWidth = c.mine ? 2 : 1;

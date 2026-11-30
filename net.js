@@ -23,7 +23,7 @@ function netStart(myId, onReady) {
   Net.client = c;
   c.on('connect', () => {
     Net.connected = true;
-    c.subscribe([TOPIC + '/s/+', TOPIC + '/eat', TOPIC + '/epoch'], { qos: 0 });
+    c.subscribe([TOPIC + '/s/+', TOPIC + '/eat', TOPIC + '/epoch', TOPIC + '/npc'], { qos: 0 });
     if (!Net.everConnected) { Net.everConnected = true; setTimeout(() => onReady && onReady(), 700); }
   });
   c.on('close', () => { Net.connected = false; });
@@ -32,6 +32,7 @@ function netStart(myId, onReady) {
     let m; try { m = JSON.parse(payload.toString()); } catch (e) { return; }
     if (topic.endsWith('/epoch')) { if (Number(m.epoch) > 0) Net.epoch = Number(m.epoch); return; }
     if (topic.endsWith('/eat')) { onEatMsg(m); return; }
+    if (topic.endsWith('/npc')) { if (typeof onNpcMsg === 'function') onNpcMsg(m); return; }
     onState(m);
   });
 }
@@ -62,7 +63,7 @@ function onState(m) {
     p = { id: m.id, buf: [], farts: new Map() }; Net.peers.set(m.id, p);
   }
   p.name = String(m.n || '?').slice(0, 8); p.color = /^#[0-9a-f]{3,8}$/i.test(m.c) ? m.c : '#888';
-  p.round = num(m.r); p.sc = num(m.sc); p.hc = num(m.hc); p.big = num(m.big); p.boost = num(m.bo); p.hb = m.hb && typeof m.hb === 'object' ? m.hb : {};
+  p.round = num(m.r); p.sc = num(m.sc); p.hc = num(m.hc); p.big = num(m.big); p.boost = num(m.bo); p.lives = num(m.lv, 3); p.out = !!m.out; p.hb = m.hb && typeof m.hb === 'object' ? m.hb : {};
   p.last = now;
   p.buf.push([now, num(m.x), num(m.y), num(m.d, -1), num(m.st)]);
   while (p.buf.length > 2 && p.buf[1][0] < now - 2000) p.buf.shift();
@@ -151,11 +152,12 @@ function currentBeans(ri, pending) {
 }
 
 // 장면 만들기 (me 가 없으면 선생님 화면)
-function buildScene(ri, me, myScore, pending, dt) {
+function buildScene(ri, me, myScore, pending, dt, npcs) {
   const cars = [], clouds = [], now = Date.now();
   for (const p of activePeers()) {
     if (p.round !== ri.round) continue;
     const pos = otherPos(p.id); if (!pos) continue;
+    if (p.out) { addClouds(p); continue; }
     const a = smoothAngle(p.id, pos.d, dt) + (pos.st === 1 ? now / 70 : 0);
     if (pos.st === 1 && Net.lastSt.get(p.id) !== 1) popup(pos.x, pos.y - 30, '으악 냄새! 😵', '#c6ff00');
     Net.lastSt.set(p.id, pos.st);
@@ -165,7 +167,13 @@ function buildScene(ri, me, myScore, pending, dt) {
       if (age >= 0 && age < CFG.CLOUD_LIFE) clouds.push({ x: f.x, y: f.y, age, big: f.big, seed: k.length + f.x % 97, owner: p.id, born: f.born });
     }
   }
-  if (me) {
+  function addClouds(p) {
+    for (const [k, f] of p.farts) {
+      const age = now - f.born;
+      if (age >= 0 && age < CFG.CLOUD_LIFE) clouds.push({ x: f.x, y: f.y, age, big: f.big, seed: k.length + f.x % 97, owner: p.id, born: f.born });
+    }
+  }
+  if (me && !me.out) {
     cars.push({ id: me.id, x: me.x, y: me.y, a: smoothAngle(me.id, me.dir, dt) + me.spin, color: me.color, name: me.name, mine: true,
       status: me.stun > 0 ? 1 : (me.safe > 0 ? 2 : 0), big: me.big, boost: me.boost > 0 && me.stun <= 0 });
     for (const f of me.farts) {
@@ -174,10 +182,14 @@ function buildScene(ri, me, myScore, pending, dt) {
     }
   }
   clouds.sort((a, b) => a.born - b.born);
-  return { cars, clouds, beans: currentBeans(ri, pending) };
+  if (me) for (const f of (me.out ? me.farts : [])) {
+    const age = now - f.born;
+    if (age >= 0 && age < CFG.CLOUD_LIFE) clouds.push({ x: f.x, y: f.y, age, big: f.big, seed: f.x % 97, owner: me.id, born: f.born });
+  }
+  return { cars, clouds, beans: currentBeans(ri, pending), npcs: npcs || [] };
 }
 function ranking(ri, mine) {
-  const list = activePeers().filter(p => p.round === ri.round).map(p => ({ id: p.id, name: p.name, color: p.color, sc: p.sc, hc: p.hc }));
+  const list = activePeers().filter(p => p.round === ri.round).map(p => ({ id: p.id, name: p.name, color: p.color, sc: p.sc, hc: p.hc, lives: p.lives, out: p.out }));
   if (mine) list.push(mine);
   return list.sort((a, b) => b.sc - a.sc);
 }

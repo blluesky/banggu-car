@@ -42,9 +42,10 @@
     <button id="restart">🔄 새 판 시작 (점수 초기화)</button>
   </div>
 </div>
-<script src="core.js?v=4"></script>
-<script src="draw.js?v=4"></script>
-<script src="net.js?v=4"></script>
+<script src="core.js?v=5"></script>
+<script src="draw.js?v=5"></script>
+<script src="net.js?v=5"></script>
+<script src="npc.js?v=5"></script>
 <script>
 const $ = id => document.getElementById(id);
 const joinUrl = location.origin + location.pathname.replace(/watch\.html$/, '') + (ROOM !== 'main' ? '?room=' + ROOM : '');
@@ -61,7 +62,7 @@ function frame() {
   requestAnimationFrame(frame);
   const t = performance.now(), dt = Math.min(0.05, (t - lastT) / 1000); lastT = t;
   const ri = roundInfo();
-  const scene = buildScene(ri, null, 0, null, dt);
+  const scene = buildScene(ri, null, 0, null, dt, npcView(false, ri));
   const scale = Math.min(VW / MAP.pw, VH / MAP.ph) * 0.98;
   const ox = (VW - MAP.pw * scale) / 2, oy = (VH - MAP.ph * scale) / 2;
   g.setTransform(DPR, 0, 0, DPR, 0, 0); g.fillStyle = '#1b2a4a'; g.fillRect(0, 0, VW, VH);
@@ -75,7 +76,7 @@ function frame() {
   $('timer').textContent = ri.phase === 'play' ? `⏱ ${mm}:${ss}` : '🏁 결과 발표';
   $('timer').style.color = ri.phase === 'play' && ri.left <= 10 ? '#ff5252' : '#fff';
   $('count').textContent = `${ROOM === 'main' ? '' : ROOM + ' · '}참가자 ${rank.length}명 / ${RULE.MAX}명`;
-  const html = rank.map((p, i) => `<li><span>${i < 3 ? ['🥇', '🥈', '🥉'][i] : (i + 1) + '.'}</span><span class="dot" style="background:${esc(p.color)}"></span><span class="n">${esc(p.name)}</span><span class="h">💨${p.hc}</span><span class="s">${p.sc}</span></li>`).join('');
+  const html = rank.map((p, i) => `<li><span>${i < 3 ? ['🥇', '🥈', '🥉'][i] : (i + 1) + '.'}</span><span class="dot" style="background:${esc(p.color)}"></span><span class="n">${esc(p.name)}${p.out ? ' 💀' : ' ' + '❤️'.repeat(Math.max(0, p.lives))}</span><span class="h">💨${p.hc}</span><span class="s">${p.sc}</span></li>`).join('');
   if (html !== lastList) { $('rank').innerHTML = html || '<li style="color:#9ab">아직 아무도 없어요. 주소로 들어오세요!</li>'; lastList = html; }
 }
 requestAnimationFrame(frame);

@@ -98,7 +98,7 @@ function stepCar(p, dt) {
   if (p.boost > 0) p.boost = Math.max(0, p.boost - dt);
   if (p.stun > 0) { p.stun -= dt; p.spin += dt * 14; return; }
   p.spin = 0;
-  const st = CFG.SPEED * (p.boost > 0 ? CFG.BOOST_MULT : 1) * dt;
+  const st = CFG.SPEED * (p.mul || 1) * (p.boost > 0 ? CFG.BOOST_MULT : 1) * dt;
   let moved = false;
   if (p.want >= 0 && p.want !== p.dir) {
     const wx = DX[p.want], wy = DY[p.want];

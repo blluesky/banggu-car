@@ -31,7 +31,7 @@
   .pad button, #fartBtn { position: absolute; border: 0; color: #fff; font-size: 30px; background: rgba(0,0,0,.45); border-radius: 16px; width: 62px; height: 62px; touch-action: none; }
   .pad button.on { background: rgba(255,149,0,.85); }
   #fartBtn { position: fixed; right: 22px; bottom: 30px; width: 120px; height: 120px; border-radius: 50%; background: #ff9500; font-size: 34px; font-weight: 900; box-shadow: 0 6px 0 #c06a00; font-family: inherit; }
-  #musicBtn { position: fixed; left: 12px; top: 104px; z-index: 5; border: 0; border-radius: 12px; padding: 6px 10px; font-size: 15px; font-weight: bold; background: rgba(0,0,0,.55); color: #fff; cursor: pointer; font-family: inherit; display: none; }
+  #musicBtn { position: fixed; left: 12px; top: 142px; z-index: 5; border: 0; border-radius: 12px; padding: 6px 10px; font-size: 15px; font-weight: bold; background: rgba(0,0,0,.55); color: #fff; cursor: pointer; font-family: inherit; display: none; }
   #fartBtn:active { transform: translateY(4px); box-shadow: 0 2px 0 #c06a00; }
 </style>
 <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
@@ -51,7 +51,9 @@
       😵 친구가 내 방귀에 닿으면 <b>+30점</b><br>
       🚩 깃발 잡으면 <b>+50점</b> & 5초 동안 슝~ 빨라져요!<br>
       🫘 콩 먹으면 <b>+10점</b> & 방귀 충전 · 🌟 황금콩은 <b>+50점</b> & 왕방귀!<br>
-      ⚠️ 친구 방귀에 닿으면 <b>2초 동안 못 움직여요!</b>
+      ⚠️ 친구 방귀에 닿으면 <b>2초 동안 못 움직여요!</b><br>
+      😈 <b>나쁜 방귀차</b>에 부딪히면 기회(❤️)가 하나 줄어요! 3번 다 쓰면 아웃<br>
+      💨 나쁜 방귀차에게 방귀를 뀌면 <b>3초 동안 멈춰요</b>
     </div>
   </div>
 </div>
@@ -66,9 +68,10 @@
   </div>
   <button id="fartBtn">뿡!</button>
 </div>
-<script src="core.js?v=4"></script>
-<script src="draw.js?v=4"></script>
-<script src="net.js?v=4"></script>
+<script src="core.js?v=5"></script>
+<script src="draw.js?v=5"></script>
+<script src="net.js?v=5"></script>
+<script src="npc.js?v=5"></script>
 <script>
 const COLORS = ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#00c7be', '#32ade6', '#007aff', '#5856d6', '#af52de', '#ff2d55', '#a2845e', '#ffffff'];
 const $ = id => document.getElementById(id);
@@ -114,12 +117,27 @@ function resetRound() {
   me.round = roundInfo().round;
   const s = roadSpot(Math.random);
   Object.assign(me, { x: s.x, y: s.y, dir: -1, want: -1, stun: 0, safe: 2, spin: 0, gas: CFG.GAS_MAX, regen: 0, cool: 0, big: 0,
-    farts: [], credit: {}, hb: {}, beans: 0, golds: 0, flags: 0, boost: 0 });
+    farts: [], credit: {}, hb: {}, beans: 0, golds: 0, flags: 0, boost: 0, lives: 3, out: false });
   pending.clear();
   angles.delete(me.id);
 }
 function updateMusicBtn() { $('musicBtn').textContent = Music.on ? '🎵 음악 켜짐 (M)' : '🔇 음악 꺼짐 (M)'; }
 $('musicBtn').onclick = e => { musicToggle(); updateMusicBtn(); e.currentTarget.blur(); };
+function loseLife(npcs) {
+  me.lives--;
+  blip(220, 0.15, 'sawtooth', 0.4); setTimeout(() => blip(140, 0.3, 'sawtooth', 0.4), 140);
+  if (me.lives <= 0) { me.out = true; popup(me.x, me.y - 30, '💀 아웃!', '#ff5252', true); return; }
+  popup(me.x, me.y - 30, '💔 기회 -1', '#ff5252', true);
+  // 나쁜 방귀차에게서 먼 곳으로 다시 시작
+  let best = null, bd = -1;
+  for (let i = 0; i < 12; i++) {
+    const sp = roadSpot(Math.random);
+    const d = Math.min(9999, ...npcs.map(n => Math.hypot(n.x - sp.x, n.y - sp.y)));
+    if (d > bd) { bd = d; best = sp; }
+  }
+  Object.assign(me, { x: best.x, y: best.y, dir: -1, want: -1, stun: 0, spin: 0, safe: 2.5 });
+  cam.init = false;
+}
 function hits() { let n = 0; for (const k in me.credit) n += me.credit[k]; return n; }
 function score() { return me.beans * 10 + me.golds * 50 + me.flags * CFG.FLAG_SCORE + hits() * 30; }
 
@@ -127,7 +145,7 @@ function publish() {
   if (!me) return;
   const now = Date.now();
   const msg = { id: me.id, n: me.name, c: me.color, r: me.round, x: Math.round(me.x), y: Math.round(me.y), d: me.dir,
-    st: me.stun > 0 ? 1 : (me.safe > 0 ? 2 : 0), sc: score(), big: me.big, bo: me.boost > 0 ? 1 : 0, hc: hits(), hb: me.hb,
+    st: me.stun > 0 ? 1 : (me.safe > 0 ? 2 : 0), sc: score(), big: me.big, bo: me.boost > 0 ? 1 : 0, lv: me.lives, out: me.out ? 1 : 0, hc: hits(), hb: me.hb,
     f: me.farts.filter(f => now - f.born < CFG.CLOUD_LIFE).map(f => [f.key, f.x, f.y, f.big, now - f.born]) };
   if (pubNo++ % 15 === 0) { msg.bg = Net.gens; msg.gk = [...Net.golds]; }
   pub('/s/' + me.id, msg);
@@ -150,7 +168,7 @@ const KEY = { ArrowRight: 0, ArrowDown: 1, ArrowLeft: 2, ArrowUp: 3, d: 0, s: 1,
 function setDir(d) { if (me) me.want = d; }
 function fart() {
   const ri = roundInfo();
-  if (!me || ri.phase !== 'play' || me.stun > 0 || me.cool > 0 || me.gas < 1) return;
+  if (!me || me.out || ri.phase !== 'play' || me.stun > 0 || me.cool > 0 || me.gas < 1) return;
   me.gas--; me.cool = CFG.FART_COOLDOWN;
   const d = me.dir >= 0 ? me.dir : Math.max(0, me.want);
   const big = me.big > 0 ? 1 : 0; if (big) me.big--;
@@ -180,8 +198,29 @@ addEventListener('resize', resize); resize();
 const cam = { x: 0, y: 0, init: false };
 let lastT = performance.now();
 
+let npcsNow = [];
+function runNpcs(dt, ri) {
+  const host = npcAmHost(me.id);
+  if (host) {
+    const now = Date.now(), targets = [], clouds = [];
+    if (!me.out) targets.push({ x: me.x, y: me.y });
+    for (const f of me.farts) clouds.push({ x: f.x, y: f.y, big: f.big, age: now - f.born });
+    let n = 1;
+    for (const p of activePeers()) {
+      if (p.round !== ri.round) continue;
+      n++;
+      const pos = otherPos(p.id);
+      if (pos && !p.out) targets.push(pos);
+      for (const f of p.farts.values()) clouds.push({ x: f.x, y: f.y, big: f.big, age: now - f.born });
+    }
+    npcSimulate(dt, ri, targets, clouds, n);
+    npcPublish(me.id, ri);
+  }
+  npcsNow = npcView(host, ri);
+}
 function update(dt, ri) {
   if (ri.round !== me.round) resetRound();
+  runNpcs(dt, ri);
   const now = Date.now();
   for (const [k, t] of pending) if (now - t > 3000) pending.delete(k);
   // 내 방귀에 맞은 친구 → 점수
@@ -195,8 +234,11 @@ function update(dt, ri) {
       blip(880, 0.12, 'triangle', 0.35);
     }
   }
-  if (ri.phase !== 'play') return;
+  if (ri.phase !== 'play' || me.out) return;
   stepCar(me, dt);
+  if (me.safe <= 0) for (const n of npcsNow) {
+    if (n.stun <= 0 && Math.hypot(n.x - me.x, n.y - me.y) < NPC.HIT_R + 6) { loseLife(npcsNow); break; }
+  }
   // 콩
   for (const b of currentBeans(ri, pending)) {
     const rr = b.flag ? 28 : 24;
@@ -231,7 +273,7 @@ function frame() {
   const ri = roundInfo();
   update(dt, ri);
   myPosForSound = me;
-  const scene = buildScene(ri, me, score(), pending, dt);
+  const scene = buildScene(ri, me, score(), pending, dt, npcsNow);
   const M = MAP;
   const scale = Math.max(0.55, Math.min(1.5, Math.min(VW, VH) / 600));
   const vw = VW / scale, vh = VH / scale;
@@ -248,7 +290,7 @@ function frame() {
   drawWorld(g, { x0, y0, w: vw, h: vh }, scene);
 
   g.setTransform(DPR, 0, 0, DPR, 0, 0);
-  const rank = ranking(ri, { id: me.id, name: me.name, color: me.color, sc: score(), hc: hits() });
+  const rank = ranking(ri, { id: me.id, name: me.name, color: me.color, sc: score(), hc: hits(), lives: me.lives, out: me.out });
   const small = VW < 600;
   g.fillStyle = 'rgba(0,0,0,0.55)'; roundRect(g, 10, 10, small ? 170 : 230, small ? 74 : 86, [14, 14, 14, 14]); g.fill();
   g.textAlign = 'left'; g.fillStyle = '#fff';
@@ -263,6 +305,9 @@ function frame() {
     roundRect(g, bx, small ? 50 : 58, small ? 24 : 34, small ? 20 : 22, [6, 6, 6, 6]); g.fill();
     if (on) { g.font = `${small ? 12 : 14}px sans-serif`; g.textAlign = 'center'; g.fillText('💨', bx + (small ? 12 : 17), small ? 65 : 74); g.textAlign = 'left'; }
   }
+  g.fillStyle = 'rgba(0,0,0,0.55)'; roundRect(g, 10, small ? 90 : 102, small ? 120 : 140, small ? 30 : 34, [12, 12, 12, 12]); g.fill();
+  g.font = `${small ? 18 : 22}px sans-serif`; g.textAlign = 'left';
+  g.fillText([0, 1, 2].map(i => i < me.lives ? '❤️' : '🖤').join(''), 20, small ? 112 : 127);
   const mm = Math.floor(ri.left / 60), ss = String(ri.left % 60).padStart(2, '0');
   g.textAlign = 'center'; g.font = `900 ${small ? 22 : 30}px "Malgun Gothic", sans-serif`;
   g.fillStyle = 'rgba(0,0,0,0.55)'; roundRect(g, VW / 2 - 70, 10, 140, small ? 38 : 46, [14, 14, 14, 14]); g.fill();
@@ -283,7 +328,7 @@ function frame() {
       const yy = y + 42 + i * 22;
       g.fillStyle = p.color; g.beginPath(); g.arc(VW - mw - 6, yy - 5, 5, 0, 7); g.fill();
       g.fillStyle = p.id === me.id ? '#ffd54f' : '#fff'; g.textAlign = 'left';
-      g.fillText(`${i + 1}. ${p.name}`, VW - mw + 4, yy);
+      g.fillText(`${i + 1}. ${p.name}${p.out ? ' 💀' : ''}`, VW - mw + 4, yy);
       g.textAlign = 'right'; g.fillText(p.sc, VW - 16, yy);
     });
   }
@@ -310,6 +355,16 @@ function frame() {
     g.textAlign = 'center'; g.font = `900 ${small ? 18 : 22}px "Malgun Gothic", sans-serif`;
     g.lineWidth = 5; g.strokeStyle = '#000'; const txt = `🚀 부스터 ${me.boost.toFixed(1)}초`;
     g.strokeText(txt, VW / 2, small ? 74 : 86); g.fillStyle = '#ff8a80'; g.fillText(txt, VW / 2, small ? 74 : 86);
+  }
+  if (me.out && ri.phase === 'play') {
+    g.fillStyle = 'rgba(40,0,0,0.45)'; g.fillRect(0, 0, VW, VH);
+    g.textAlign = 'center'; g.lineWidth = 6; g.strokeStyle = '#000';
+    g.font = `900 ${small ? 34 : 50}px "Malgun Gothic", sans-serif`;
+    g.strokeText('💀 아웃!', VW / 2, VH * 0.4); g.fillStyle = '#ff5252'; g.fillText('💀 아웃!', VW / 2, VH * 0.4);
+    g.font = `bold ${small ? 16 : 22}px "Malgun Gothic", sans-serif`;
+    const t1 = '기회 3번을 모두 썼어요. 친구들을 응원해요!', t2 = `${ri.left}초 뒤 다음 판에서 다시 출발해요`;
+    g.strokeText(t1, VW / 2, VH * 0.4 + 44); g.fillStyle = '#fff'; g.fillText(t1, VW / 2, VH * 0.4 + 44);
+    g.strokeText(t2, VW / 2, VH * 0.4 + 76); g.fillStyle = '#ffd54f'; g.fillText(t2, VW / 2, VH * 0.4 + 76);
   }
   if (ri.phase === 'result') {
     drawPodium(g, VW, VH, rank, ri.left, '🏆 방귀왕 발표! 🏆');
