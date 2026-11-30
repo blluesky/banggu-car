@@ -26,7 +26,7 @@
   button { font-family: inherit; font-size: 17px; font-weight: bold; padding: 10px; border: 0; border-radius: 12px; background: #ff9500; color: #fff; cursor: pointer; }
   #sound { background: #334; }
 </style>
-<script src="config.js"></script>
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 </head>
 <body>
 <div id="wrap">
@@ -43,28 +43,15 @@
   </div>
 </div>
 <script src="core.js"></script>
-<script src="client.js"></script>
+<script src="draw.js"></script>
+<script src="net.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-const joinUrl = location.href.replace(/watch\.html.*$/, '').replace(/\?.*$/, '');
-$('addr').textContent = joinUrl.replace(/^https?:\/\//, '') + (new URLSearchParams(location.search).get('api') ? ' (?api=… 포함)' : '');
-if (!API) $('timer').textContent = 'config.js 설정 필요';
+const joinUrl = location.origin + location.pathname.replace(/watch\.html$/, '') + (ROOM !== 'main' ? '?room=' + ROOM : '');
+$('addr').textContent = joinUrl.replace(/^https?:\/\//, '');
 $('sound').onclick = () => { audioOn(); fartSound(0.5); $('sound').textContent = '🔊 소리 켜짐'; };
-$('restart').onclick = async () => {
-  const pin = prompt('선생님 비밀번호를 입력하세요 (Code.gs 의 TEACHER_PIN)');
-  if (pin == null) return;
-  const r = await api({ a: 'restart', pin }).catch(() => ({ err: 'net' }));
-  alert(r.ok ? '새 판을 시작했어요!' : (r.err === 'pin' ? '비밀번호가 틀렸어요' : '실패했어요: ' + r.err));
-};
-async function loop() {
-  for (;;) {
-    const t0 = Date.now();
-    try { const d = await api({ a: 'sync' }); if (!d.err) absorb(d, null); } catch (e) { Net.ok = false; }
-    const w = 300 - (Date.now() - t0); if (w > 0) await new Promise(r => setTimeout(r, w));
-  }
-}
-if (API) loop();
-
+$('restart').onclick = () => { if (confirm('지금 판을 끝내고 새로 시작할까요? (모든 점수가 0점이 돼요)')) restartAll(); };
+if (typeof mqtt === 'undefined') $('timer').textContent = '인터넷 확인!'; else netStart('watch-' + Math.random().toString(36).slice(2, 8));
 const cv = $('cv'), g = cv.getContext('2d');
 let VW = 0, VH = 0, DPR = 1;
 function resize() { const r = $('stage').getBoundingClientRect(); DPR = Math.min(devicePixelRatio || 1, 2); VW = r.width; VH = r.height; cv.width = VW * DPR; cv.height = VH * DPR; cv.style.width = VW + 'px'; cv.style.height = VH + 'px'; }
@@ -73,22 +60,21 @@ let lastList = '', lastT = performance.now();
 function frame() {
   requestAnimationFrame(frame);
   const t = performance.now(), dt = Math.min(0.05, (t - lastT) / 1000); lastT = t;
-  if (!Net.clock) return;
   const ri = roundInfo();
-  const scene = buildScene(ri, null, null, null, dt);
+  const scene = buildScene(ri, null, 0, null, dt);
   const scale = Math.min(VW / MAP.pw, VH / MAP.ph) * 0.98;
   const ox = (VW - MAP.pw * scale) / 2, oy = (VH - MAP.ph * scale) / 2;
   g.setTransform(DPR, 0, 0, DPR, 0, 0); g.fillStyle = '#1b2a4a'; g.fillRect(0, 0, VW, VH);
   g.setTransform(DPR * scale, 0, 0, DPR * scale, ox * DPR, oy * DPR);
   drawWorld(g, { x0: 0, y0: 0, w: MAP.pw, h: MAP.ph }, scene, { nameSize: 15 });
-  const rank = ranking(null);
+  const rank = ranking(ri, null);
   g.setTransform(DPR, 0, 0, DPR, 0, 0);
   if (ri.phase === 'result') drawPodium(g, VW, VH, rank, ri.left, '🏆 오늘의 방귀왕! 🏆', 1.4);
-  if (Date.now() - Net.lastOk > 4000) { g.fillStyle = '#ffab40'; g.font = 'bold 18px sans-serif'; g.textAlign = 'center'; g.fillText('📡 서버 연결 중…', VW / 2, 30); }
+  if (!Net.connected) { g.fillStyle = '#ffab40'; g.font = 'bold 18px sans-serif'; g.textAlign = 'center'; g.fillText('📡 서버 연결 중…', VW / 2, 30); }
   const mm = Math.floor(ri.left / 60), ss = String(ri.left % 60).padStart(2, '0');
   $('timer').textContent = ri.phase === 'play' ? `⏱ ${mm}:${ss}` : '🏁 결과 발표';
   $('timer').style.color = ri.phase === 'play' && ri.left <= 10 ? '#ff5252' : '#fff';
-  $('count').textContent = `${ri.round}번째 판 · 참가자 ${rank.length}명 / ${Net.clock.max}명`;
+  $('count').textContent = `${ri.round}번째 판 · 참가자 ${rank.length}명 / ${RULE.MAX}명`;
   const html = rank.map((p, i) => `<li><span>${i < 3 ? ['🥇', '🥈', '🥉'][i] : (i + 1) + '.'}</span><span class="dot" style="background:${esc(p.color)}"></span><span class="n">${esc(p.name)}</span><span class="h">💨${p.hc}</span><span class="s">${p.sc}</span></li>`).join('');
   if (html !== lastList) { $('rank').innerHTML = html || '<li style="color:#9ab">아직 아무도 없어요. 주소로 들어오세요!</li>'; lastList = html; }
 }

@@ -33,7 +33,7 @@
   #fartBtn { position: fixed; right: 22px; bottom: 30px; width: 120px; height: 120px; border-radius: 50%; background: #ff9500; font-size: 34px; font-weight: 900; box-shadow: 0 6px 0 #c06a00; font-family: inherit; }
   #fartBtn:active { transform: translateY(4px); box-shadow: 0 2px 0 #c06a00; }
 </style>
-<script src="config.js"></script>
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 </head>
 <body>
 <div id="join">
@@ -63,7 +63,8 @@
   <button id="fartBtn">뿡!</button>
 </div>
 <script src="core.js"></script>
-<script src="client.js"></script>
+<script src="draw.js"></script>
+<script src="net.js"></script>
 <script>
 const COLORS = ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#00c7be', '#32ade6', '#007aff', '#5856d6', '#af52de', '#ff2d55', '#a2845e', '#ffffff'];
 const $ = id => document.getElementById(id);
@@ -75,100 +76,74 @@ for (const c of COLORS) {
   b.onclick = () => { color = c; [...box.children].forEach(x => x.className = ''); b.className = 'on'; };
   box.appendChild(b);
 }
-if (!API) { $('msg').textContent = '선생님: config.js 에 Apps Script 주소를 넣어 주세요'; $('go').disabled = true; }
+if (typeof mqtt === 'undefined') { $('msg').textContent = '인터넷 연결을 확인해 주세요 (새로고침)'; $('go').disabled = true; }
 $('name').addEventListener('keydown', e => { if (e.key === 'Enter') join(); });
 $('go').onclick = join;
 
-let me = null, joinedAt = 0;
-const pending = new Set();   // 먹는 중인 콩
-let eatQueue = [];
+let me = null, joinedAt = 0, fartNo = 0, pubNo = 0;
+const pending = new Map(); // 먹는 중인 콩 key -> 시간
 
-async function join() {
+function join() {
   const name = $('name').value.trim();
   if (!name) { $('msg').textContent = '이름을 적어 주세요!'; $('name').focus(); return; }
   localStorage.setItem('bg_name', name); localStorage.setItem('bg_color', color);
   audioOn(); fartSound(0.6);
   $('go').disabled = true; $('msg').textContent = '들어가는 중… 💨';
-  try {
-    const r = await api({ a: 'join', name, color });
-    if (r.full) { $('msg').textContent = `자리가 꽉 찼어요 (최대 ${r.max}명) 😢`; $('go').disabled = false; return; }
-    if (r.err) throw new Error(r.err);
-    me = { id: r.id, slot: r.slot, name, color, round: 0, farts: [], trail: [], credit: {}, hb: {}, beans: 0, golds: 0, lastTrail: 0 };
+  const id = Math.random().toString(36).slice(2, 10);
+  const timer = setTimeout(() => { if (!me) { $('msg').textContent = '연결이 안 돼요. 인터넷을 확인하고 다시 눌러 주세요.'; $('go').disabled = false; } }, 10000);
+  netStart(id, () => {
+    clearTimeout(timer);
+    if (activePeers().length >= RULE.MAX) { $('msg').textContent = `자리가 꽉 찼어요 (최대 ${RULE.MAX}명) 😢`; Net.client.end(); $('go').disabled = false; return; }
+    me = { id, name, color, round: 0 };
     resetRound();
     joinedAt = performance.now();
     $('join').style.display = 'none';
     if (matchMedia('(pointer: coarse)').matches) $('touch').style.display = 'block';
     document.activeElement && document.activeElement.blur();
-    syncLoop();
-  } catch (e) {
-    $('msg').textContent = '서버에 연결할 수 없어요 (' + e.message + ')'; $('go').disabled = false;
-  }
-}
-async function rejoin() {
-  const r = await api({ a: 'join', name: me.name, color: me.color });
-  if (r.id) { me.id = r.id; me.slot = r.slot; me.round = 0; resetRound(); }
+    setInterval(publish, 110);
+  });
 }
 function resetRound() {
-  const ri = roundInfo();
-  me.round = ri ? ri.round : 0;
+  me.round = roundInfo().round;
   const s = roadSpot(Math.random);
   Object.assign(me, { x: s.x, y: s.y, dir: -1, want: -1, stun: 0, safe: 2, spin: 0, gas: CFG.GAS_MAX, regen: 0, cool: 0, big: 0,
-    farts: [], trail: [], credit: {}, hb: {}, beans: 0, golds: 0 });
-  pending.clear(); eatQueue = [];
+    farts: [], credit: {}, hb: {}, beans: 0, golds: 0 });
+  pending.clear();
   angles.delete(me.id);
 }
 function hits() { let n = 0; for (const k in me.credit) n += me.credit[k]; return n; }
 function score() { return me.beans * 10 + me.golds * 50 + hits() * 30; }
-function myRecord() {
-  const now = sNow();
-  return { id: me.id, slot: me.slot, name: me.name, color: me.color, round: me.round, x: me.x, y: me.y, d: me.dir,
-    st: me.stun > 0 ? 1 : (me.safe > 0 ? 2 : 0), sc: score(), gas: me.gas, big: me.big, hc: hits(),
-    tr: me.trail.filter(s => s[0] > now - 2600), f: me.farts.filter(f => now - f[0] < CFG.CLOUD_LIFE + 500), hb: me.hb };
-}
 
-async function syncLoop() {
-  for (;;) {
-    const t0 = Date.now();
-    const eat = eatQueue; eatQueue = [];
-    try {
-      const data = await api({ a: 'sync', me: myRecord(), eat });
-      if (data.kicked) await rejoin();
-      else if (!data.err) {
-        absorb(data, me.id);
-        for (const e of data.ate || []) {
-          if (e.gold != null) { me.golds++; me.gas = CFG.GAS_MAX; me.big = 3; popup(me.x, me.y - 30, '+50 황금콩! 왕방귀 3번', '#ffd700'); blip(660, 0.1, 'triangle', 0.3); setTimeout(() => blip(990, 0.15, 'triangle', 0.3), 90); }
-          else { me.beans++; me.gas = Math.min(CFG.GAS_MAX, me.gas + 1); popup(me.x, me.y - 30, '+10 🫘', '#fff'); blip(660, 0.08, 'sine', 0.25); }
-        }
-        // 내 방귀에 맞은 친구 → 점수
-        for (const p of Net.players) {
-          if (p.id === me.id || p.round !== me.round) continue;
-          const c = (p.hb && p.hb[me.id]) || 0, before = me.credit[p.id] || 0;
-          if (c > before) {
-            me.credit[p.id] = c;
-            const pos = otherPos(p.id) || p;
-            popup(pos.x, pos.y - 55, `+${(c - before) * 30} 명중!`, '#ffd54f'); blip(880, 0.12, 'triangle', 0.35);
-          }
-        }
-      }
-    } catch (e) { Net.ok = false; }
-    for (const e of eat) pending.delete(e.gold != null ? 'gold' + e.gold : 'b' + e.i + ':' + e.g);
-    const wait = 250 - (Date.now() - t0);
-    if (wait > 0) await new Promise(r => setTimeout(r, wait));
-  }
+function publish() {
+  if (!me) return;
+  const now = Date.now();
+  const msg = { id: me.id, n: me.name, c: me.color, r: me.round, x: Math.round(me.x), y: Math.round(me.y), d: me.dir,
+    st: me.stun > 0 ? 1 : (me.safe > 0 ? 2 : 0), sc: score(), big: me.big, hc: hits(), hb: me.hb,
+    f: me.farts.filter(f => now - f.born < CFG.CLOUD_LIFE).map(f => [f.key, f.x, f.y, f.big, now - f.born]) };
+  if (pubNo++ % 15 === 0) { msg.bg = Net.gens; msg.gk = [...Net.golds]; }
+  pub('/s/' + me.id, msg);
 }
+Net.onEat = (m, won) => {
+  if (!me || m.id !== me.id) return;
+  pending.delete(m.k != null ? 'gold' + m.k : 'b' + m.i + ':' + m.g);
+  if (!won) return;
+  if (m.k != null) { me.golds++; me.gas = CFG.GAS_MAX; me.big = 3; popup(me.x, me.y - 30, '+50 황금콩! 왕방귀 3번', '#ffd700'); blip(660, 0.1, 'triangle', 0.3); setTimeout(() => blip(990, 0.15, 'triangle', 0.3), 90); }
+  else { me.beans++; me.gas = Math.min(CFG.GAS_MAX, me.gas + 1); popup(me.x, me.y - 30, '+10 🫘', '#fff'); blip(660, 0.08, 'sine', 0.25); }
+};
 
 // ───── 조작 ─────
 const KEY = { ArrowRight: 0, ArrowDown: 1, ArrowLeft: 2, ArrowUp: 3, d: 0, s: 1, a: 2, w: 3, D: 0, S: 1, A: 2, W: 3 };
 function setDir(d) { if (me) me.want = d; }
 function fart() {
   const ri = roundInfo();
-  if (!me || !ri || ri.phase !== 'play' || me.stun > 0 || me.cool > 0 || me.gas < 1) return;
+  if (!me || ri.phase !== 'play' || me.stun > 0 || me.cool > 0 || me.gas < 1) return;
   me.gas--; me.cool = CFG.FART_COOLDOWN;
   const d = me.dir >= 0 ? me.dir : Math.max(0, me.want);
   const big = me.big > 0 ? 1 : 0; if (big) me.big--;
-  const f = [Math.round(sNow()), Math.round(me.x - DX[d] * (CFG.CAR + 12)), Math.round(me.y - DY[d] * (CFG.CAR + 12)), big];
+  const f = { key: me.id.slice(0, 3) + (fartNo++), x: Math.round(me.x - DX[d] * (CFG.CAR + 12)), y: Math.round(me.y - DY[d] * (CFG.CAR + 12)), big, born: Date.now() };
   me.farts.push(f);
-  fartFx(f[1], f[2], big, true);
+  fartFx(f.x, f.y, big, true);
+  publish();
 }
 addEventListener('keydown', e => {
   if (!me) return;
@@ -192,25 +167,36 @@ let lastT = performance.now();
 
 function update(dt, ri) {
   if (ri.round !== me.round) resetRound();
+  const now = Date.now();
+  for (const [k, t] of pending) if (now - t > 3000) pending.delete(k);
+  // 내 방귀에 맞은 친구 → 점수
+  for (const p of activePeers()) {
+    if (p.round !== me.round) continue;
+    const c = num(p.hb[me.id]), before = me.credit[p.id] || 0;
+    if (c > before) {
+      me.credit[p.id] = c;
+      const pos = otherPos(p.id);
+      if (pos) popup(pos.x, pos.y - 55, `+${(c - before) * 30} 명중!`, '#ffd54f');
+      blip(880, 0.12, 'triangle', 0.35);
+    }
+  }
   if (ri.phase !== 'play') return;
   stepCar(me, dt);
-  const now = sNow();
   // 콩
   for (const b of currentBeans(ri, pending)) {
     if (Math.abs(b.x - me.x) < 24 && Math.abs(b.y - me.y) < 24) {
-      const e = b.gold ? { gold: b.k } : { i: b.i, g: b.g };
-      pending.add(b.gold ? 'gold' + b.k : 'b' + b.i + ':' + b.g);
-      eatQueue.push(e);
+      pending.set(b.gold ? 'gold' + b.k : 'b' + b.i + ':' + b.g, now);
+      pub('/eat', b.gold ? { id: me.id, r: me.round, k: b.k } : { id: me.id, r: me.round, i: b.i, g: b.g });
     }
   }
-  // 다른 친구 방귀에 닿았는지
+  // 친구 방귀에 닿았는지
   if (me.stun <= 0 && me.safe <= 0) {
-    outer: for (const p of Net.players) {
-      if (p.id === me.id || p.round !== me.round) continue;
-      for (const f of p.f || []) {
-        const age = now - f[0];
+    outer: for (const p of activePeers()) {
+      if (p.round !== me.round) continue;
+      for (const f of p.farts.values()) {
+        const age = now - f.born;
         if (age < 150 || age > CFG.CLOUD_LIFE) continue;
-        if (Math.hypot(f[1] - me.x, f[2] - me.y) < cloudR(age, f[3]) + CFG.CAR - 4) {
+        if (Math.hypot(f.x - me.x, f.y - me.y) < cloudR(age, f.big) + CFG.CAR - 4) {
           me.stun = CFG.STUN; me.safe = CFG.SAFE; me.dir = -1;
           me.hb[p.id] = (me.hb[p.id] || 0) + 1;
           popup(me.x, me.y - 30, '으악 냄새! 😵', '#c6ff00'); blip(180, 0.25, 'square', 0.5);
@@ -219,24 +205,17 @@ function update(dt, ri) {
       }
     }
   }
-  // 지나간 길 기록 (다른 친구 화면에서 부드럽게 보이도록)
-  if (now - me.lastTrail >= 100) {
-    me.lastTrail = now;
-    me.trail.push([Math.round(now), Math.round(me.x), Math.round(me.y), me.dir, me.stun > 0 ? 1 : (me.safe > 0 ? 2 : 0)]);
-    while (me.trail.length && me.trail[0][0] < now - 3000) me.trail.shift();
-  }
-  me.farts = me.farts.filter(f => now - f[0] < CFG.CLOUD_LIFE + 1000);
+  me.farts = me.farts.filter(f => now - f.born < CFG.CLOUD_LIFE + 1000);
 }
 
 function frame() {
   requestAnimationFrame(frame);
   const t = performance.now(), dt = Math.min(0.05, (t - lastT) / 1000); lastT = t;
-  if (!me || !Net.clock) return;
+  if (!me) return;
   const ri = roundInfo();
   update(dt, ri);
   myPosForSound = me;
-  const myRec = { sc: score() };
-  const scene = buildScene(ri, me, myRec, pending, dt);
+  const scene = buildScene(ri, me, score(), pending, dt);
   const M = MAP;
   const scale = Math.max(0.55, Math.min(1.5, Math.min(VW, VH) / 600));
   const vw = VW / scale, vh = VH / scale;
@@ -253,7 +232,7 @@ function frame() {
   drawWorld(g, { x0, y0, w: vw, h: vh }, scene);
 
   g.setTransform(DPR, 0, 0, DPR, 0, 0);
-  const rank = ranking({ id: me.id, name: me.name, color: me.color, sc: score(), hc: hits(), round: me.round });
+  const rank = ranking(ri, { id: me.id, name: me.name, color: me.color, sc: score(), hc: hits() });
   const small = VW < 600;
   g.fillStyle = 'rgba(0,0,0,0.55)'; roundRect(g, 10, 10, small ? 170 : 230, small ? 74 : 86, [14, 14, 14, 14]); g.fill();
   g.textAlign = 'left'; g.fillStyle = '#fff';
@@ -273,9 +252,9 @@ function frame() {
   g.fillStyle = 'rgba(0,0,0,0.55)'; roundRect(g, VW / 2 - 70, 10, 140, small ? 38 : 46, [14, 14, 14, 14]); g.fill();
   g.fillStyle = ri.phase === 'play' && ri.left <= 10 ? '#ff5252' : '#fff';
   g.fillText(ri.phase === 'play' ? `⏱ ${mm}:${ss}` : '🏁 끝!', VW / 2, small ? 38 : 44);
-  if (Date.now() - Net.lastOk > 4000) {
+  if (!Net.connected) {
     g.font = 'bold 15px "Malgun Gothic", sans-serif'; g.fillStyle = '#ffab40';
-    g.fillText('📡 서버 연결 중…', VW / 2, small ? 66 : 78);
+    g.fillText('📡 다시 연결하는 중…', VW / 2, small ? 66 : 78);
   }
   const mw = small ? 120 : 200, mh = mw * M.ph / M.pw;
   drawMinimap(g, VW - mw - 16, 16, mw, mh, scene);
