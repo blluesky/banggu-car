@@ -36,11 +36,11 @@ function onNpcMsg(m) {
 
 // 내가 운전 담당인지
 function npcAmHost(myId) {
-  if (!myId) return false;
+  if (!myId || document.hidden) return false;   // 다른 탭을 보고 있으면 운전 담당을 넘김
   const now = Date.now();
   if (NPC.host && NPC.host < myId && now - NPC.hostSeen < 1500) return false;
   const ri = roundInfo();
-  for (const p of activePeers()) if (p.round === ri.round && p.id < myId) return false;
+  for (const p of activePeers()) if (p.round === ri.round && p.hv !== 0 && p.id < myId) return false;
   return true;
 }
 
@@ -104,8 +104,10 @@ function npcSimulate(dt, ri, targets, clouds, nPlayers) {
         if (!n.field || n.fieldFor !== tt || Math.random() < 0.2) { n.field = distField(tt % MAP.w, Math.floor(tt / MAP.w)); n.fieldFor = tt; }
         let bk = -1, bv = 1e9;
         for (const k of opts) {
-          const v = n.field[tileAt(n.x + DX[k] * (CFG.CAR + 8), n.y + DY[k] * (CFG.CAR + 8))];
-          if (v >= 0 && v < bv) { bv = v; bk = k; }
+          const raw = n.field[tileAt(n.x + DX[k] * CFG.TILE, n.y + DY[k] * CFG.TILE)];
+          if (raw < 0) continue;
+          const v = raw - (k === n.dir ? 0.5 : 0);
+          if (v < bv) { bv = v; bk = k; }
         }
         if (bk >= 0) n.want = bk;
       } else {

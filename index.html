@@ -68,10 +68,10 @@
   </div>
   <button id="fartBtn">뿡!</button>
 </div>
-<script src="core.js?v=6"></script>
-<script src="draw.js?v=6"></script>
-<script src="net.js?v=6"></script>
-<script src="npc.js?v=6"></script>
+<script src="core.js?v=8"></script>
+<script src="draw.js?v=8"></script>
+<script src="net.js?v=8"></script>
+<script src="npc.js?v=8"></script>
 <script>
 const COLORS = ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#00c7be', '#32ade6', '#007aff', '#5856d6', '#af52de', '#ff2d55', '#a2845e', '#ffffff'];
 const $ = id => document.getElementById(id);
@@ -150,7 +150,7 @@ function publish() {
   if (!me) return;
   const now = Date.now();
   const msg = { id: me.id, n: me.name, c: me.color, r: me.round, x: Math.round(me.x), y: Math.round(me.y), d: me.dir,
-    st: me.stun > 0 ? 1 : (me.safe > 0 ? 2 : 0), sc: score(), big: me.big, bo: me.boost > 0 ? 1 : 0, lv: me.lives, out: me.out ? 1 : 0, hc: hits(), hb: me.hb,
+    st: me.stun > 0 ? 1 : (me.safe > 0 ? 2 : 0), sc: score(), big: me.big, bo: me.boost > 0 ? 1 : 0, lv: me.lives, out: me.out ? 1 : 0, hv: document.hidden ? 0 : 1, hc: hits(), hb: me.hb,
     f: me.farts.filter(f => now - f.born < CFG.CLOUD_LIFE).map(f => [f.key, f.x, f.y, f.big, now - f.born]) };
   if (pubNo++ % 15 === 0) { msg.bg = Net.gens; msg.gk = [...Net.golds]; }
   pub('/s/' + me.id, msg);

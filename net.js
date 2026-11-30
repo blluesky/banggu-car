@@ -63,7 +63,7 @@ function onState(m) {
     p = { id: m.id, buf: [], farts: new Map() }; Net.peers.set(m.id, p);
   }
   p.name = String(m.n || '?').slice(0, 8); p.color = /^#[0-9a-f]{3,8}$/i.test(m.c) ? m.c : '#888';
-  p.round = num(m.r); p.sc = num(m.sc); p.hc = num(m.hc); p.big = num(m.big); p.boost = num(m.bo); p.lives = num(m.lv, 3); p.out = !!m.out; p.hb = m.hb && typeof m.hb === 'object' ? m.hb : {};
+  p.round = num(m.r); p.sc = num(m.sc); p.hc = num(m.hc); p.big = num(m.big); p.boost = num(m.bo); p.lives = num(m.lv, 3); p.out = !!m.out; p.hv = m.hv === 0 ? 0 : 1; p.hb = m.hb && typeof m.hb === 'object' ? m.hb : {};
   p.last = now;
   p.buf.push([now, num(m.x), num(m.y), num(m.d, -1), num(m.st)]);
   while (p.buf.length > 2 && p.buf[1][0] < now - 2000) p.buf.shift();
