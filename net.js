@@ -5,14 +5,15 @@ const params = new URLSearchParams(location.search);
 const ROOM = (params.get('room') || 'main').replace(/[^\w가-힣-]/g, '').slice(0, 20) || 'main';
 const BROKER = params.get('broker') || 'wss://broker.emqx.io:8084/mqtt';
 const TOPIC = 'bangguchar-k7q2/' + ROOM;
-const RULE = { ROUND_SEC: 180, RESULT_SEC: 12, MAX: 20, BEANS: 45 };
+const RULE = { ROUND_SEC: 180, RESULT_SEC: 12, MAX: 20, BEANS: 45, FLAGS: 6 };
+const NSLOT = RULE.BEANS + RULE.FLAGS; // 콩 0~44, 깃발 45~50
 const BASE_EPOCH = Date.UTC(2026, 0, 1);
 const Pop = []; // 떠오르는 글자
 
 const Net = {
   client: null, connected: false, everConnected: false, epoch: BASE_EPOCH,
   peers: new Map(),          // id -> {id,name,color,round,sc,hc,big,hb,buf,last,farts:Map}
-  beanRound: 0, gens: new Array(RULE.BEANS).fill(0), golds: new Set(),
+  beanRound: 0, gens: new Array(NSLOT).fill(0), golds: new Set(),
   lastSt: new Map(), myId: null, onEat: null,
 };
 
@@ -61,7 +62,7 @@ function onState(m) {
     p = { id: m.id, buf: [], farts: new Map() }; Net.peers.set(m.id, p);
   }
   p.name = String(m.n || '?').slice(0, 8); p.color = /^#[0-9a-f]{3,8}$/i.test(m.c) ? m.c : '#888';
-  p.round = num(m.r); p.sc = num(m.sc); p.hc = num(m.hc); p.big = num(m.big); p.hb = m.hb && typeof m.hb === 'object' ? m.hb : {};
+  p.round = num(m.r); p.sc = num(m.sc); p.hc = num(m.hc); p.big = num(m.big); p.boost = num(m.bo); p.hb = m.hb && typeof m.hb === 'object' ? m.hb : {};
   p.last = now;
   p.buf.push([now, num(m.x), num(m.y), num(m.d, -1), num(m.st)]);
   while (p.buf.length > 2 && p.buf[1][0] < now - 2000) p.buf.shift();
@@ -76,7 +77,7 @@ function onState(m) {
   for (const [k, f] of p.farts) if (now - f.born > CFG.CLOUD_LIFE + 1000) p.farts.delete(k);
   // 콩 상태 맞추기 (늦게 들어온 사람도 같은 콩을 보도록)
   if (Array.isArray(m.bg) && m.r === ri.round) {
-    for (let i = 0; i < RULE.BEANS; i++) if (num(m.bg[i]) > Net.gens[i]) Net.gens[i] = num(m.bg[i]);
+    for (let i = 0; i < NSLOT; i++) if (num(m.bg[i]) > Net.gens[i]) Net.gens[i] = num(m.bg[i]);
     for (const k of m.gk || []) Net.golds.add(num(k));
   }
 }
@@ -85,7 +86,7 @@ function onEatMsg(m) {
   if (!m || m.r !== ri.round) return;
   let won = false;
   if (m.k != null) { if (!Net.golds.has(m.k)) { Net.golds.add(m.k); won = true; } }
-  else if (m.i >= 0 && m.i < RULE.BEANS && Net.gens[m.i] === m.g) { Net.gens[m.i]++; won = true; }
+  else if (m.i >= 0 && m.i < NSLOT && Net.gens[m.i] === m.g) { Net.gens[m.i]++; won = true; }
   if (Net.onEat) Net.onEat(m, won && m.id === Net.myId);
 }
 function prunePeers() {
@@ -125,12 +126,23 @@ function cachedBean(r, i, g) {
   if (!v) { v = beanPos(r, i, g); beanCache.set(key, v); if (beanCache.size > 3000) beanCache.clear(); }
   return v;
 }
+function cachedFlag(r, i, g) {
+  const key = 'f' + r + ':' + i + ':' + g;
+  let v = beanCache.get(key);
+  if (!v) { v = flagPos(r, i, g); beanCache.set(key, v); }
+  return v;
+}
 function currentBeans(ri, pending) {
   const out = [];
   for (let i = 0; i < RULE.BEANS; i++) {
     const g = Net.gens[i];
     if (pending && pending.has('b' + i + ':' + g)) continue;
     out.push({ ...cachedBean(ri.round, i, g), i, g, gold: false });
+  }
+  for (let i = RULE.BEANS; i < NSLOT; i++) {
+    const g = Net.gens[i];
+    if (pending && pending.has('b' + i + ':' + g)) continue;
+    out.push({ ...cachedFlag(ri.round, i, g), i, g, flag: true });
   }
   const k = Math.floor((Date.now() - ri.start) / CFG.GOLD_EVERY);
   if (ri.phase === 'play' && k >= 1 && !Net.golds.has(k) && !(pending && pending.has('gold' + k)))
@@ -147,7 +159,7 @@ function buildScene(ri, me, myScore, pending, dt) {
     const a = smoothAngle(p.id, pos.d, dt) + (pos.st === 1 ? now / 70 : 0);
     if (pos.st === 1 && Net.lastSt.get(p.id) !== 1) popup(pos.x, pos.y - 30, '으악 냄새! 😵', '#c6ff00');
     Net.lastSt.set(p.id, pos.st);
-    cars.push({ id: p.id, x: pos.x, y: pos.y, a, color: p.color, name: p.name, mine: false, status: pos.st, big: p.big });
+    cars.push({ id: p.id, x: pos.x, y: pos.y, a, color: p.color, name: p.name, mine: false, status: pos.st, big: p.big, boost: p.boost && pos.st !== 1 });
     for (const [k, f] of p.farts) {
       const age = now - f.born;
       if (age >= 0 && age < CFG.CLOUD_LIFE) clouds.push({ x: f.x, y: f.y, age, big: f.big, seed: k.length + f.x % 97, owner: p.id, born: f.born });
@@ -155,7 +167,7 @@ function buildScene(ri, me, myScore, pending, dt) {
   }
   if (me) {
     cars.push({ id: me.id, x: me.x, y: me.y, a: smoothAngle(me.id, me.dir, dt) + me.spin, color: me.color, name: me.name, mine: true,
-      status: me.stun > 0 ? 1 : (me.safe > 0 ? 2 : 0), big: me.big });
+      status: me.stun > 0 ? 1 : (me.safe > 0 ? 2 : 0), big: me.big, boost: me.boost > 0 && me.stun <= 0 });
     for (const f of me.farts) {
       const age = now - f.born;
       if (age >= 0 && age < CFG.CLOUD_LIFE) clouds.push({ x: f.x, y: f.y, age, big: f.big, seed: f.x % 97, owner: me.id, born: f.born });

@@ -4,6 +4,7 @@
 const CFG = {
   TILE: 40, SPEED: 200, CAR: 14, GAS_MAX: 5, GAS_REGEN: 2.2, FART_COOLDOWN: 0.3,
   CLOUD_LIFE: 4500, STUN: 2.0, SAFE: 3.5, GOLD_EVERY: 20000,
+  BOOST_SEC: 5, BOOST_MULT: 1.6, FLAG_SCORE: 50,
 };
 
 function mulberry(a) {
@@ -87,15 +88,17 @@ function roadSpot(rng) {
 // 콩 i번이 g번째로 다시 생겨날 때의 위치 (모두에게 똑같음)
 function beanPos(round, i, g) { return roadSpot(mulberry(round * 100003 + i * 7919 + g * 104729 + 17)); }
 function goldPos(round, k) { return roadSpot(mulberry(round * 7777 + k * 3301 + 99991)); }
+function flagPos(round, i, g) { return roadSpot(mulberry(round * 31337 + i * 7717 + g * 1301 + 555)); }
 
 // ───────── 내 자동차 움직이기 ─────────
 function stepCar(p, dt) {
   p.cool = Math.max(0, p.cool - dt);
   p.safe = Math.max(0, p.safe - dt);
   if (p.gas < CFG.GAS_MAX) { p.regen += dt; if (p.regen >= CFG.GAS_REGEN) { p.regen = 0; p.gas++; } } else p.regen = 0;
+  if (p.boost > 0) p.boost = Math.max(0, p.boost - dt);
   if (p.stun > 0) { p.stun -= dt; p.spin += dt * 14; return; }
   p.spin = 0;
-  const st = CFG.SPEED * dt;
+  const st = CFG.SPEED * (p.boost > 0 ? CFG.BOOST_MULT : 1) * dt;
   let moved = false;
   if (p.want >= 0 && p.want !== p.dir) {
     const wx = DX[p.want], wy = DY[p.want];

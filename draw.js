@@ -13,6 +13,65 @@ function fartFx(x, y, big, mine) {
 function popup(x, y, text, color, big) { Pop.push({ x, y, text, color, born: performance.now(), big }); }
 
 let actx = null;
+
+// ───────── 🎵 배경음악 (직접 만든 신나는 8비트 음악, 저작권 걱정 없음) ─────────
+const Music = { on: false, timer: null, step: 0, next: 0, out: null };
+const mtof = n => 440 * Math.pow(2, (n - 69) / 12);
+// 8분음표 64칸 (8마디). 0 = 쉼표
+const MEL = [
+  72, 0, 76, 79, 81, 79, 76, 0,   74, 0, 77, 81, 79, 0, 76, 74,
+  72, 74, 76, 79, 81, 84, 81, 79, 77, 0, 76, 0, 74, 0, 0, 0,
+  76, 0, 79, 84, 83, 81, 79, 0,   77, 0, 81, 84, 81, 0, 79, 77,
+  76, 79, 77, 76, 74, 76, 72, 0,  67, 0, 71, 74, 72, 0, 0, 0,
+];
+const BASS = [48, 48, 43, 43, 41, 41, 43, 43, 45, 45, 40, 40, 41, 43, 48, 43,
+              45, 45, 40, 40, 41, 41, 48, 48, 41, 41, 43, 43, 48, 43, 48, 48]; // 4분음표 32칸
+function musicNote(type, freq, t, dur, vol) {
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = type; o.frequency.value = freq;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(Music.out); o.start(t); o.stop(t + dur + 0.02);
+}
+function musicDrum(t, kick) {
+  if (kick) {
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.12);
+    g.gain.setValueAtTime(0.9, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
+    o.connect(g); g.connect(Music.out); o.start(t); o.stop(t + 0.16);
+  } else {
+    const n = actx.createBufferSource(), len = Math.floor(actx.sampleRate * 0.04);
+    const b = actx.createBuffer(1, len, actx.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    const f = actx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 6000;
+    const g = actx.createGain(); g.gain.value = 0.25;
+    n.buffer = b; n.connect(f); f.connect(g); g.connect(Music.out); n.start(t);
+  }
+}
+function musicTick() {
+  const E = 60 / 152 / 2; // 8분음표 길이 (152 BPM)
+  while (Music.next < actx.currentTime + 0.15) {
+    const s = Music.step % 64, t = Music.next;
+    if (MEL[s]) musicNote('square', mtof(MEL[s]), t, E * 0.9, 0.16);
+    if (s % 2 === 0) { musicNote('triangle', mtof(BASS[(s / 2) % 32]), t, E * 1.8, 0.5); musicDrum(t, s % 4 === 0); }
+    else musicDrum(t, false);
+    Music.step++; Music.next += E;
+  }
+}
+function musicStart() {
+  audioOn(); if (!actx || Music.on) return;
+  Music.on = true;
+  Music.out = actx.createGain(); Music.out.gain.value = 0.1; Music.out.connect(actx.destination);
+  Music.step = 0; Music.next = actx.currentTime + 0.1;
+  Music.timer = setInterval(musicTick, 40); musicTick();
+  localStorage.setItem('bg_music', '1');
+}
+function musicStop() {
+  if (!Music.on) return;
+  Music.on = false; clearInterval(Music.timer);
+  try { Music.out.gain.setTargetAtTime(0, actx.currentTime, 0.05); } catch (e) {}
+  localStorage.setItem('bg_music', '0');
+}
+function musicToggle() { Music.on ? musicStop() : musicStart(); return Music.on; }
 function audioOn() { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) {} }
 function fartSound(vol = 0.6, big = false) {
   if (!actx) return;
@@ -105,12 +164,16 @@ function drawWorld(g, view, scene, opts = {}) {
   for (const b of scene.beans) {
     if (!inView(b.x, b.y)) continue;
     const bob = Math.sin(now / 300 + b.x) * 2;
-    if (b.gold) {
+    if (b.flag) drawFlag(g, b.x, b.y, now);
+    else if (b.gold) {
       g.fillStyle = 'rgba(255,215,0,0.35)'; g.beginPath(); g.arc(b.x, b.y + bob, 18 + Math.sin(now / 150) * 3, 0, 7); g.fill();
       drawBean(g, b.x, b.y + bob, 1.6, '#ffd700', '#b8860b');
     } else drawBean(g, b.x, b.y + bob, 1, '#8d5a3b', '#5d3a24');
   }
-  for (const c of scene.cars) if (inView(c.x, c.y)) drawCar(g, c.x, c.y, c.a, c.color, c.mine, c.status, now, c.big);
+  for (const c of scene.cars) if (inView(c.x, c.y)) {
+    if (c.boost) drawBoost(g, c.x, c.y, c.a, now);
+    drawCar(g, c.x, c.y, c.a, c.color, c.mine, c.status, now, c.big);
+  }
   for (const c of scene.clouds) if (inView(c.x, c.y, 100)) drawCloud(g, c.x, c.y, c.age, c.big, c.seed);
   if (!opts.noNames) for (const c of scene.cars) {
     if (!inView(c.x, c.y)) continue;
@@ -140,6 +203,32 @@ function drawBean(g, x, y, s, c1, c2) {
   g.fillStyle = c1; g.beginPath(); g.ellipse(0, 0, 8, 5.5, 0, 0, 7); g.fill();
   g.strokeStyle = c2; g.lineWidth = 1.5; g.beginPath(); g.arc(0, -1, 4, 0.3, 2.8); g.stroke();
   g.fillStyle = 'rgba(255,255,255,0.5)'; g.beginPath(); g.ellipse(-3, -2, 2.5, 1.3, -0.3, 0, 7); g.fill();
+  g.restore();
+}
+// 🚩 깃발 (펄럭펄럭)
+function drawFlag(g, x, y, now) {
+  g.save(); g.translate(x, y);
+  g.fillStyle = `rgba(255,23,68,${0.18 + Math.sin(now / 200) * 0.08})`; g.beginPath(); g.arc(0, 0, 24, 0, 7); g.fill();
+  g.fillStyle = 'rgba(0,0,0,0.25)'; g.beginPath(); g.ellipse(2, 14, 9, 4, 0, 0, 7); g.fill();
+  g.fillStyle = '#5d4037'; g.fillRect(-7, -20, 3, 35);
+  g.fillStyle = '#ffd54f'; g.beginPath(); g.arc(-5.5, -21, 3, 0, 7); g.fill();
+  const w = Math.sin(now / 130);
+  g.fillStyle = '#ff1744'; g.beginPath(); g.moveTo(-4, -19);
+  g.quadraticCurveTo(6, -22 + w * 3, 16, -17 + w * 2); g.quadraticCurveTo(9, -12, 15, -6 + w * 2);
+  g.quadraticCurveTo(5, -9 - w * 2, -4, -6); g.closePath(); g.fill();
+  g.fillStyle = '#fff'; g.font = 'bold 9px sans-serif'; g.textAlign = 'center'; g.fillText('★', 5, -9 + w);
+  g.restore();
+}
+// 🚀 부스터 불꽃 & 속도선
+function drawBoost(g, x, y, a, now) {
+  g.save(); g.translate(x, y); g.rotate(a);
+  for (let i = 0; i < 3; i++) {
+    const len = 14 + Math.random() * 10;
+    g.fillStyle = ['#ffeb3b', '#ff9800', '#ff5722'][i];
+    g.beginPath(); g.moveTo(-17, -5 + i * 2.5); g.lineTo(-17 - len + i * 4, 0); g.lineTo(-17, 5 - i * 2.5); g.closePath(); g.fill();
+  }
+  g.strokeStyle = 'rgba(255,255,255,0.7)'; g.lineWidth = 2;
+  for (const yy of [-14, 14]) { const o = (now / 8) % 20; g.beginPath(); g.moveTo(-22 - o, yy); g.lineTo(-40 - o, yy); g.stroke(); }
   g.restore();
 }
 function drawCar(g, x, y, a, color, mine, status, now, big) {
@@ -186,7 +275,10 @@ function drawMinimap(g, x, y, w, h, scene) {
   g.fillStyle = 'rgba(10,30,80,0.85)'; roundRect(g, x - 6, y - 6, w + 12, h + 12, [10, 10, 10, 10]); g.fill();
   g.globalAlpha = 0.55; g.drawImage(getMapCanvas(), x, y, w, h); g.globalAlpha = 1;
   const sx = w / MAP.pw, sy = h / MAP.ph;
-  for (const b of scene.beans) { g.fillStyle = b.gold ? '#ffd700' : '#fff8'; g.fillRect(x + b.x * sx - 1, y + b.y * sy - 1, b.gold ? 4 : 2, b.gold ? 4 : 2); }
+  for (const b of scene.beans) {
+    if (b.flag) { g.fillStyle = '#ff1744'; g.beginPath(); g.moveTo(x + b.x * sx - 3, y + b.y * sy + 4); g.lineTo(x + b.x * sx - 3, y + b.y * sy - 5); g.lineTo(x + b.x * sx + 5, y + b.y * sy - 2); g.closePath(); g.fill(); continue; }
+    g.fillStyle = b.gold ? '#ffd700' : '#fff8'; g.fillRect(x + b.x * sx - 1, y + b.y * sy - 1, b.gold ? 4 : 2, b.gold ? 4 : 2);
+  }
   for (const c of scene.cars) {
     g.fillStyle = c.color; g.strokeStyle = c.mine ? '#fff' : '#000'; g.lineWidth = c.mine ? 2 : 1;
     g.beginPath(); g.arc(x + c.x * sx, y + c.y * sy, c.mine ? 5 : 3.5, 0, 7); g.fill(); g.stroke();

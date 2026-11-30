@@ -31,6 +31,7 @@
   .pad button, #fartBtn { position: absolute; border: 0; color: #fff; font-size: 30px; background: rgba(0,0,0,.45); border-radius: 16px; width: 62px; height: 62px; touch-action: none; }
   .pad button.on { background: rgba(255,149,0,.85); }
   #fartBtn { position: fixed; right: 22px; bottom: 30px; width: 120px; height: 120px; border-radius: 50%; background: #ff9500; font-size: 34px; font-weight: 900; box-shadow: 0 6px 0 #c06a00; font-family: inherit; }
+  #musicBtn { position: fixed; left: 12px; top: 104px; z-index: 5; border: 0; border-radius: 12px; padding: 6px 10px; font-size: 15px; font-weight: bold; background: rgba(0,0,0,.55); color: #fff; cursor: pointer; font-family: inherit; display: none; }
   #fartBtn:active { transform: translateY(4px); box-shadow: 0 2px 0 #c06a00; }
 </style>
 <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
@@ -47,12 +48,15 @@
     <div class="how">
       🚗 <kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> 방향키로 운전 (자동차는 계속 달려요)<br>
       💨 <kbd>스페이스바</kbd> 방귀 뿡! 뒤에 방귀 구름이 생겨요<br>
-      😵 다른 차가 내 방귀에 닿으면 기절! <b>+30점</b><br>
-      🫘 콩 먹으면 <b>+10점</b> & 방귀 충전 · 🌟 황금콩은 <b>+50점</b> & 왕방귀!
+      😵 친구가 내 방귀에 닿으면 <b>+30점</b><br>
+      🚩 깃발 잡으면 <b>+50점</b> & 5초 동안 슝~ 빨라져요!<br>
+      🫘 콩 먹으면 <b>+10점</b> & 방귀 충전 · 🌟 황금콩은 <b>+50점</b> & 왕방귀!<br>
+      ⚠️ 친구 방귀에 닿으면 <b>2초 동안 못 움직여요!</b>
     </div>
   </div>
 </div>
 <canvas id="cv"></canvas>
+<button id="musicBtn">🎵 음악 켜짐</button>
 <div id="touch">
   <div class="pad">
     <button data-d="3" style="left:59px;top:0">▲</button>
@@ -62,9 +66,9 @@
   </div>
   <button id="fartBtn">뿡!</button>
 </div>
-<script src="core.js?v=3"></script>
-<script src="draw.js?v=3"></script>
-<script src="net.js?v=3"></script>
+<script src="core.js?v=4"></script>
+<script src="draw.js?v=4"></script>
+<script src="net.js?v=4"></script>
 <script>
 const COLORS = ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#00c7be', '#32ade6', '#007aff', '#5856d6', '#af52de', '#ff2d55', '#a2845e', '#ffffff'];
 const $ = id => document.getElementById(id);
@@ -101,24 +105,29 @@ function join() {
     if (matchMedia('(pointer: coarse)').matches) $('touch').style.display = 'block';
     document.activeElement && document.activeElement.blur();
     setInterval(publish, 110);
+    $('musicBtn').style.display = 'block';
+    if (localStorage.getItem('bg_music') !== '0') musicStart();
+    updateMusicBtn();
   });
 }
 function resetRound() {
   me.round = roundInfo().round;
   const s = roadSpot(Math.random);
   Object.assign(me, { x: s.x, y: s.y, dir: -1, want: -1, stun: 0, safe: 2, spin: 0, gas: CFG.GAS_MAX, regen: 0, cool: 0, big: 0,
-    farts: [], credit: {}, hb: {}, beans: 0, golds: 0 });
+    farts: [], credit: {}, hb: {}, beans: 0, golds: 0, flags: 0, boost: 0 });
   pending.clear();
   angles.delete(me.id);
 }
+function updateMusicBtn() { $('musicBtn').textContent = Music.on ? '🎵 음악 켜짐 (M)' : '🔇 음악 꺼짐 (M)'; }
+$('musicBtn').onclick = e => { musicToggle(); updateMusicBtn(); e.currentTarget.blur(); };
 function hits() { let n = 0; for (const k in me.credit) n += me.credit[k]; return n; }
-function score() { return me.beans * 10 + me.golds * 50 + hits() * 30; }
+function score() { return me.beans * 10 + me.golds * 50 + me.flags * CFG.FLAG_SCORE + hits() * 30; }
 
 function publish() {
   if (!me) return;
   const now = Date.now();
   const msg = { id: me.id, n: me.name, c: me.color, r: me.round, x: Math.round(me.x), y: Math.round(me.y), d: me.dir,
-    st: me.stun > 0 ? 1 : (me.safe > 0 ? 2 : 0), sc: score(), big: me.big, hc: hits(), hb: me.hb,
+    st: me.stun > 0 ? 1 : (me.safe > 0 ? 2 : 0), sc: score(), big: me.big, bo: me.boost > 0 ? 1 : 0, hc: hits(), hb: me.hb,
     f: me.farts.filter(f => now - f.born < CFG.CLOUD_LIFE).map(f => [f.key, f.x, f.y, f.big, now - f.born]) };
   if (pubNo++ % 15 === 0) { msg.bg = Net.gens; msg.gk = [...Net.golds]; }
   pub('/s/' + me.id, msg);
@@ -128,6 +137,11 @@ Net.onEat = (m, won) => {
   pending.delete(m.k != null ? 'gold' + m.k : 'b' + m.i + ':' + m.g);
   if (!won) return;
   if (m.k != null) { me.golds++; me.gas = CFG.GAS_MAX; me.big = 3; popup(me.x, me.y - 30, '+50 황금콩! 왕방귀 3번', '#ffd700'); blip(660, 0.1, 'triangle', 0.3); setTimeout(() => blip(990, 0.15, 'triangle', 0.3), 90); }
+  else if (m.i >= RULE.BEANS) {
+    me.flags++; me.boost = CFG.BOOST_SEC;
+    popup(me.x, me.y - 30, `+${CFG.FLAG_SCORE} 🚩 부스터 슝~!`, '#ff8a80', true);
+    [523, 659, 784, 1047].forEach((f, k) => setTimeout(() => blip(f, k === 3 ? 0.2 : 0.1, 'square', 0.3), k * 80));
+  }
   else { me.beans++; me.gas = Math.min(CFG.GAS_MAX, me.gas + 1); popup(me.x, me.y - 30, '+10 🫘', '#fff'); blip(660, 0.08, 'sine', 0.25); }
 };
 
@@ -149,6 +163,7 @@ addEventListener('keydown', e => {
   if (!me) return;
   if (e.key in KEY) { e.preventDefault(); setDir(KEY[e.key]); }
   else if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) fart(); }
+  else if (e.key === 'm' || e.key === 'M' || e.key === 'ㅡ') { musicToggle(); updateMusicBtn(); }
 });
 for (const b of document.querySelectorAll('.pad button')) {
   b.addEventListener('pointerdown', e => { e.preventDefault(); setDir(Number(b.dataset.d)); b.classList.add('on'); });
@@ -184,7 +199,8 @@ function update(dt, ri) {
   stepCar(me, dt);
   // 콩
   for (const b of currentBeans(ri, pending)) {
-    if (Math.abs(b.x - me.x) < 24 && Math.abs(b.y - me.y) < 24) {
+    const rr = b.flag ? 28 : 24;
+    if (Math.abs(b.x - me.x) < rr && Math.abs(b.y - me.y) < rr) {
       pending.set(b.gold ? 'gold' + b.k : 'b' + b.i + ':' + b.g, now);
       pub('/eat', b.gold ? { id: me.id, r: me.round, k: b.k } : { id: me.id, r: me.round, i: b.i, g: b.g });
     }
@@ -279,9 +295,21 @@ function frame() {
     g.globalAlpha = 1;
   }
   if (me.stun > 0) {
-    g.fillStyle = 'rgba(120,160,0,0.18)'; g.fillRect(0, 0, VW, VH);
-    g.font = `900 ${small ? 28 : 40}px "Malgun Gothic", sans-serif`; g.textAlign = 'center';
-    g.lineWidth = 6; g.strokeStyle = '#000'; g.strokeText('으악 냄새! 😵', VW / 2, VH * 0.3); g.fillStyle = '#c6ff00'; g.fillText('으악 냄새! 😵', VW / 2, VH * 0.3);
+    g.fillStyle = 'rgba(120,160,0,0.22)'; g.fillRect(0, 0, VW, VH);
+    g.textAlign = 'center'; g.lineWidth = 6; g.strokeStyle = '#000';
+    g.font = `900 ${small ? 28 : 40}px "Malgun Gothic", sans-serif`;
+    g.strokeText('으악 냄새! 😵', VW / 2, VH * 0.26); g.fillStyle = '#c6ff00'; g.fillText('으악 냄새! 😵', VW / 2, VH * 0.26);
+    g.font = `900 ${small ? 20 : 26}px "Malgun Gothic", sans-serif`;
+    const sec = me.stun.toFixed(1);
+    g.strokeText(`⛔ ${sec}초 동안 못 움직여요!`, VW / 2, VH * 0.26 + (small ? 38 : 50)); g.fillStyle = '#fff'; g.fillText(`⛔ ${sec}초 동안 못 움직여요!`, VW / 2, VH * 0.26 + (small ? 38 : 50));
+    const bw = small ? 200 : 300, bx = VW / 2 - bw / 2, by = VH * 0.26 + (small ? 52 : 68);
+    g.fillStyle = 'rgba(0,0,0,0.6)'; roundRect(g, bx, by, bw, 14, [7, 7, 7, 7]); g.fill();
+    g.fillStyle = '#c6ff00'; roundRect(g, bx, by, bw * Math.max(0, me.stun / CFG.STUN), 14, [7, 7, 7, 7]); g.fill();
+  }
+  if (me.boost > 0 && me.stun <= 0) {
+    g.textAlign = 'center'; g.font = `900 ${small ? 18 : 22}px "Malgun Gothic", sans-serif`;
+    g.lineWidth = 5; g.strokeStyle = '#000'; const txt = `🚀 부스터 ${me.boost.toFixed(1)}초`;
+    g.strokeText(txt, VW / 2, small ? 74 : 86); g.fillStyle = '#ff8a80'; g.fillText(txt, VW / 2, small ? 74 : 86);
   }
   if (ri.phase === 'result') {
     drawPodium(g, VW, VH, rank, ri.left, '🏆 방귀왕 발표! 🏆');

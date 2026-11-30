@@ -38,18 +38,18 @@
     <div id="count"></div>
     <ol id="rank"></ol>
     <div style="flex:1"></div>
-    <button id="sound">🔇 소리 켜기</button>
+    <button id="sound">🔇 소리·음악 켜기</button>
     <button id="restart">🔄 새 판 시작 (점수 초기화)</button>
   </div>
 </div>
-<script src="core.js?v=3"></script>
-<script src="draw.js?v=3"></script>
-<script src="net.js?v=3"></script>
+<script src="core.js?v=4"></script>
+<script src="draw.js?v=4"></script>
+<script src="net.js?v=4"></script>
 <script>
 const $ = id => document.getElementById(id);
 const joinUrl = location.origin + location.pathname.replace(/watch\.html$/, '') + (ROOM !== 'main' ? '?room=' + ROOM : '');
 $('addr').textContent = joinUrl.replace(/^https?:\/\//, '');
-$('sound').onclick = () => { audioOn(); fartSound(0.5); $('sound').textContent = '🔊 소리 켜짐'; };
+$('sound').onclick = () => { if (Music.on) { musicStop(); $('sound').textContent = '🔇 소리·음악 켜기'; } else { audioOn(); fartSound(0.5); musicStart(); $('sound').textContent = '🎵 소리·음악 켜짐 (끄기)'; } };
 $('restart').onclick = () => { if (confirm('지금 판을 끝내고 새로 시작할까요? (모든 점수가 0점이 돼요)')) restartAll(); };
 if (typeof mqtt === 'undefined') $('timer').textContent = '인터넷 확인!'; else netStart('watch-' + Math.random().toString(36).slice(2, 8));
 const cv = $('cv'), g = cv.getContext('2d');
