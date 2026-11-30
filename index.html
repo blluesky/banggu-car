@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>💨 방구차 뿡뿡</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1b2a4a; font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; color: #fff; user-select: none; -webkit-user-select: none; touch-action: none; }
+  canvas { display: block; }
+  #join { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; overflow: auto;
+    background: radial-gradient(circle at 30% 20%, #ffd27a 0, #e8a35c 35%, #3fb950 36%, #2e8b3e 100%); }
+  .card { background: #fff; color: #333; border-radius: 24px; padding: 28px 26px; width: min(440px, 100%); box-shadow: 0 12px 0 #8b4513, 0 20px 40px rgba(0,0,0,.35); text-align: center; }
+  h1 { margin: 0 0 4px; font-size: 40px; letter-spacing: -1px; }
+  h1 span { display: inline-block; animation: puff 1s infinite alternate; }
+  @keyframes puff { from { transform: scale(1) } to { transform: scale(1.25) rotate(-8deg) } }
+  .sub { margin: 0 0 18px; color: #777; }
+  input { width: 100%; font-size: 24px; padding: 12px 14px; border: 3px solid #e8a35c; border-radius: 14px; text-align: center; font-family: inherit; outline: none; }
+  input:focus { border-color: #ff9500; }
+  .colors { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin: 16px 0; }
+  .colors button { aspect-ratio: 1; border-radius: 50%; border: 3px solid rgba(0,0,0,.15); cursor: pointer; }
+  .colors button.on { border: 4px solid #222; transform: scale(1.12); }
+  #go { width: 100%; font-size: 28px; font-weight: 900; padding: 14px; border: 0; border-radius: 16px; background: #ff9500; color: #fff; cursor: pointer; box-shadow: 0 6px 0 #c06a00; font-family: inherit; }
+  #go:active { transform: translateY(4px); box-shadow: 0 2px 0 #c06a00; }
+  #go:disabled { background: #bbb; box-shadow: 0 6px 0 #888; }
+  .how { margin-top: 16px; font-size: 15px; color: #555; line-height: 1.6; text-align: left; background: #fff7e6; border-radius: 12px; padding: 10px 14px; }
+  kbd { background: #333; color: #fff; border-radius: 5px; padding: 1px 6px; font-size: 13px; }
+  #msg { color: #e53935; min-height: 1.2em; margin: 8px 0 0; font-weight: bold; }
+  #touch { display: none; }
+  .pad { position: fixed; left: 18px; bottom: 18px; width: 180px; height: 180px; }
+  .pad button, #fartBtn { position: absolute; border: 0; color: #fff; font-size: 30px; background: rgba(0,0,0,.45); border-radius: 16px; width: 62px; height: 62px; touch-action: none; }
+  .pad button.on { background: rgba(255,149,0,.85); }
+  #fartBtn { position: fixed; right: 22px; bottom: 30px; width: 120px; height: 120px; border-radius: 50%; background: #ff9500; font-size: 34px; font-weight: 900; box-shadow: 0 6px 0 #c06a00; font-family: inherit; }
+  #fartBtn:active { transform: translateY(4px); box-shadow: 0 2px 0 #c06a00; }
+</style>
+<script src="config.js"></script>
+</head>
+<body>
+<div id="join">
+  <div class="card">
+    <h1><span>💨</span> 방구차 뿡뿡</h1>
+    <p class="sub">친구들과 함께 달리며 방귀로 공격하자!</p>
+    <input id="name" maxlength="8" placeholder="내 이름" autocomplete="off">
+    <div class="colors" id="colors"></div>
+    <button id="go">출발! 뿡~</button>
+    <p id="msg"></p>
+    <div class="how">
+      🚗 <kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> 방향키로 운전 (자동차는 계속 달려요)<br>
+      💨 <kbd>스페이스바</kbd> 방귀 뿡! 뒤에 방귀 구름이 생겨요<br>
+      😵 다른 차가 내 방귀에 닿으면 기절! <b>+30점</b><br>
+      🫘 콩 먹으면 <b>+10점</b> & 방귀 충전 · 🌟 황금콩은 <b>+50점</b> & 왕방귀!
+    </div>
+  </div>
+</div>
+<canvas id="cv"></canvas>
+<div id="touch">
+  <div class="pad">
+    <button data-d="3" style="left:59px;top:0">▲</button>
+    <button data-d="2" style="left:0;top:59px">◀</button>
+    <button data-d="0" style="left:118px;top:59px">▶</button>
+    <button data-d="1" style="left:59px;top:118px">▼</button>
+  </div>
+  <button id="fartBtn">뿡!</button>
+</div>
+<script src="core.js"></script>
+<script src="client.js"></script>
+<script>
+const COLORS = ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#00c7be', '#32ade6', '#007aff', '#5856d6', '#af52de', '#ff2d55', '#a2845e', '#ffffff'];
+const $ = id => document.getElementById(id);
+let color = localStorage.getItem('bg_color') || COLORS[Math.floor(Math.random() * COLORS.length)];
+$('name').value = localStorage.getItem('bg_name') || '';
+const box = $('colors');
+for (const c of COLORS) {
+  const b = document.createElement('button'); b.style.background = c; b.className = c === color ? 'on' : '';
+  b.onclick = () => { color = c; [...box.children].forEach(x => x.className = ''); b.className = 'on'; };
+  box.appendChild(b);
+}
+if (!API) { $('msg').textContent = '선생님: config.js 에 Apps Script 주소를 넣어 주세요'; $('go').disabled = true; }
+$('name').addEventListener('keydown', e => { if (e.key === 'Enter') join(); });
+$('go').onclick = join;
+
+let me = null, joinedAt = 0;
+const pending = new Set();   // 먹는 중인 콩
+let eatQueue = [];
+
+async function join() {
+  const name = $('name').value.trim();
+  if (!name) { $('msg').textContent = '이름을 적어 주세요!'; $('name').focus(); return; }
+  localStorage.setItem('bg_name', name); localStorage.setItem('bg_color', color);
+  audioOn(); fartSound(0.6);
+  $('go').disabled = true; $('msg').textContent = '들어가는 중… 💨';
+  try {
+    const r = await api({ a: 'join', name, color });
+    if (r.full) { $('msg').textContent = `자리가 꽉 찼어요 (최대 ${r.max}명) 😢`; $('go').disabled = false; return; }
+    if (r.err) throw new Error(r.err);
+    me = { id: r.id, slot: r.slot, name, color, round: 0, farts: [], trail: [], credit: {}, hb: {}, beans: 0, golds: 0, lastTrail: 0 };
+    resetRound();
+    joinedAt = performance.now();
+    $('join').style.display = 'none';
+    if (matchMedia('(pointer: coarse)').matches) $('touch').style.display = 'block';
+    document.activeElement && document.activeElement.blur();
+    syncLoop();
+  } catch (e) {
+    $('msg').textContent = '서버에 연결할 수 없어요 (' + e.message + ')'; $('go').disabled = false;
+  }
+}
+async function rejoin() {
+  const r = await api({ a: 'join', name: me.name, color: me.color });
+  if (r.id) { me.id = r.id; me.slot = r.slot; me.round = 0; resetRound(); }
+}
+function resetRound() {
+  const ri = roundInfo();
+  me.round = ri ? ri.round : 0;
+  const s = roadSpot(Math.random);
+  Object.assign(me, { x: s.x, y: s.y, dir: -1, want: -1, stun: 0, safe: 2, spin: 0, gas: CFG.GAS_MAX, regen: 0, cool: 0, big: 0,
+    farts: [], trail: [], credit: {}, hb: {}, beans: 0, golds: 0 });
+  pending.clear(); eatQueue = [];
+  angles.delete(me.id);
+}
+function hits() { let n = 0; for (const k in me.credit) n += me.credit[k]; return n; }
+function score() { return me.beans * 10 + me.golds * 50 + hits() * 30; }
+function myRecord() {
+  const now = sNow();
+  return { id: me.id, slot: me.slot, name: me.name, color: me.color, round: me.round, x: me.x, y: me.y, d: me.dir,
+    st: me.stun > 0 ? 1 : (me.safe > 0 ? 2 : 0), sc: score(), gas: me.gas, big: me.big, hc: hits(),
+    tr: me.trail.filter(s => s[0] > now - 2600), f: me.farts.filter(f => now - f[0] < CFG.CLOUD_LIFE + 500), hb: me.hb };
+}
+
+async function syncLoop() {
+  for (;;) {
+    const t0 = Date.now();
+    const eat = eatQueue; eatQueue = [];
+    try {
+      const data = await api({ a: 'sync', me: myRecord(), eat });
+      if (data.kicked) await rejoin();
+      else if (!data.err) {
+        absorb(data, me.id);
+        for (const e of data.ate || []) {
+          if (e.gold != null) { me.golds++; me.gas = CFG.GAS_MAX; me.big = 3; popup(me.x, me.y - 30, '+50 황금콩! 왕방귀 3번', '#ffd700'); blip(660, 0.1, 'triangle', 0.3); setTimeout(() => blip(990, 0.15, 'triangle', 0.3), 90); }
+          else { me.beans++; me.gas = Math.min(CFG.GAS_MAX, me.gas + 1); popup(me.x, me.y - 30, '+10 🫘', '#fff'); blip(660, 0.08, 'sine', 0.25); }
+        }
+        // 내 방귀에 맞은 친구 → 점수
+        for (const p of Net.players) {
+          if (p.id === me.id || p.round !== me.round) continue;
+          const c = (p.hb && p.hb[me.id]) || 0, before = me.credit[p.id] || 0;
+          if (c > before) {
+            me.credit[p.id] = c;
+            const pos = otherPos(p.id) || p;
+            popup(pos.x, pos.y - 55, `+${(c - before) * 30} 명중!`, '#ffd54f'); blip(880, 0.12, 'triangle', 0.35);
+          }
+        }
+      }
+    } catch (e) { Net.ok = false; }
+    for (const e of eat) pending.delete(e.gold != null ? 'gold' + e.gold : 'b' + e.i + ':' + e.g);
+    const wait = 250 - (Date.now() - t0);
+    if (wait > 0) await new Promise(r => setTimeout(r, wait));
+  }
+}
+
+// ───── 조작 ─────
+const KEY = { ArrowRight: 0, ArrowDown: 1, ArrowLeft: 2, ArrowUp: 3, d: 0, s: 1, a: 2, w: 3, D: 0, S: 1, A: 2, W: 3 };
+function setDir(d) { if (me) me.want = d; }
+function fart() {
+  const ri = roundInfo();
+  if (!me || !ri || ri.phase !== 'play' || me.stun > 0 || me.cool > 0 || me.gas < 1) return;
+  me.gas--; me.cool = CFG.FART_COOLDOWN;
+  const d = me.dir >= 0 ? me.dir : Math.max(0, me.want);
+  const big = me.big > 0 ? 1 : 0; if (big) me.big--;
+  const f = [Math.round(sNow()), Math.round(me.x - DX[d] * (CFG.CAR + 12)), Math.round(me.y - DY[d] * (CFG.CAR + 12)), big];
+  me.farts.push(f);
+  fartFx(f[1], f[2], big, true);
+}
+addEventListener('keydown', e => {
+  if (!me) return;
+  if (e.key in KEY) { e.preventDefault(); setDir(KEY[e.key]); }
+  else if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) fart(); }
+});
+for (const b of document.querySelectorAll('.pad button')) {
+  b.addEventListener('pointerdown', e => { e.preventDefault(); setDir(Number(b.dataset.d)); b.classList.add('on'); });
+  b.addEventListener('pointerup', () => b.classList.remove('on'));
+  b.addEventListener('pointerleave', () => b.classList.remove('on'));
+}
+$('fartBtn').addEventListener('pointerdown', e => { e.preventDefault(); fart(); });
+
+// ───── 게임 진행 & 그리기 ─────
+const cv = $('cv'), g = cv.getContext('2d');
+let VW = 0, VH = 0, DPR = 1;
+function resize() { DPR = Math.min(devicePixelRatio || 1, 2); VW = innerWidth; VH = innerHeight; cv.width = VW * DPR; cv.height = VH * DPR; cv.style.width = VW + 'px'; cv.style.height = VH + 'px'; }
+addEventListener('resize', resize); resize();
+const cam = { x: 0, y: 0, init: false };
+let lastT = performance.now();
+
+function update(dt, ri) {
+  if (ri.round !== me.round) resetRound();
+  if (ri.phase !== 'play') return;
+  stepCar(me, dt);
+  const now = sNow();
+  // 콩
+  for (const b of currentBeans(ri, pending)) {
+    if (Math.abs(b.x - me.x) < 24 && Math.abs(b.y - me.y) < 24) {
+      const e = b.gold ? { gold: b.k } : { i: b.i, g: b.g };
+      pending.add(b.gold ? 'gold' + b.k : 'b' + b.i + ':' + b.g);
+      eatQueue.push(e);
+    }
+  }
+  // 다른 친구 방귀에 닿았는지
+  if (me.stun <= 0 && me.safe <= 0) {
+    outer: for (const p of Net.players) {
+      if (p.id === me.id || p.round !== me.round) continue;
+      for (const f of p.f || []) {
+        const age = now - f[0];
+        if (age < 150 || age > CFG.CLOUD_LIFE) continue;
+        if (Math.hypot(f[1] - me.x, f[2] - me.y) < cloudR(age, f[3]) + CFG.CAR - 4) {
+          me.stun = CFG.STUN; me.safe = CFG.SAFE; me.dir = -1;
+          me.hb[p.id] = (me.hb[p.id] || 0) + 1;
+          popup(me.x, me.y - 30, '으악 냄새! 😵', '#c6ff00'); blip(180, 0.25, 'square', 0.5);
+          break outer;
+        }
+      }
+    }
+  }
+  // 지나간 길 기록 (다른 친구 화면에서 부드럽게 보이도록)
+  if (now - me.lastTrail >= 100) {
+    me.lastTrail = now;
+    me.trail.push([Math.round(now), Math.round(me.x), Math.round(me.y), me.dir, me.stun > 0 ? 1 : (me.safe > 0 ? 2 : 0)]);
+    while (me.trail.length && me.trail[0][0] < now - 3000) me.trail.shift();
+  }
+  me.farts = me.farts.filter(f => now - f[0] < CFG.CLOUD_LIFE + 1000);
+}
+
+function frame() {
+  requestAnimationFrame(frame);
+  const t = performance.now(), dt = Math.min(0.05, (t - lastT) / 1000); lastT = t;
+  if (!me || !Net.clock) return;
+  const ri = roundInfo();
+  update(dt, ri);
+  myPosForSound = me;
+  const myRec = { sc: score() };
+  const scene = buildScene(ri, me, myRec, pending, dt);
+  const M = MAP;
+  const scale = Math.max(0.55, Math.min(1.5, Math.min(VW, VH) / 600));
+  const vw = VW / scale, vh = VH / scale;
+  if (!cam.init) { cam.x = me.x; cam.y = me.y; cam.init = true; }
+  cam.x += (me.x - cam.x) * 0.2; cam.y += (me.y - cam.y) * 0.2;
+  const pad = 120;
+  let x0 = cam.x - vw / 2, y0 = cam.y - vh / 2;
+  x0 = vw >= M.pw + pad * 2 ? (M.pw - vw) / 2 : Math.max(-pad, Math.min(M.pw - vw + pad, x0));
+  y0 = vh >= M.ph + pad * 2 ? (M.ph - vh) / 2 : Math.max(-pad, Math.min(M.ph - vh + pad, y0));
+
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  g.fillStyle = '#1b2a4a'; g.fillRect(0, 0, VW, VH);
+  g.setTransform(DPR * scale, 0, 0, DPR * scale, -x0 * DPR * scale, -y0 * DPR * scale);
+  drawWorld(g, { x0, y0, w: vw, h: vh }, scene);
+
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const rank = ranking({ id: me.id, name: me.name, color: me.color, sc: score(), hc: hits(), round: me.round });
+  const small = VW < 600;
+  g.fillStyle = 'rgba(0,0,0,0.55)'; roundRect(g, 10, 10, small ? 170 : 230, small ? 74 : 86, [14, 14, 14, 14]); g.fill();
+  g.textAlign = 'left'; g.fillStyle = '#fff';
+  g.font = `900 ${small ? 20 : 26}px "Malgun Gothic", sans-serif`;
+  g.fillText(`${score()}점`, 22, small ? 38 : 44);
+  g.font = `bold ${small ? 13 : 15}px "Malgun Gothic", sans-serif`; g.fillStyle = '#ffd54f';
+  g.fillText(`${rank.findIndex(p => p.id === me.id) + 1}등 / ${rank.length}명`, small ? 100 : 130, small ? 36 : 42);
+  for (let i = 0; i < CFG.GAS_MAX; i++) {
+    const on = i < me.gas;
+    g.fillStyle = on ? (me.big > 0 ? '#ffd700' : '#c6ff00') : 'rgba(255,255,255,0.18)';
+    const bx = 22 + i * (small ? 28 : 38);
+    roundRect(g, bx, small ? 50 : 58, small ? 24 : 34, small ? 20 : 22, [6, 6, 6, 6]); g.fill();
+    if (on) { g.font = `${small ? 12 : 14}px sans-serif`; g.textAlign = 'center'; g.fillText('💨', bx + (small ? 12 : 17), small ? 65 : 74); g.textAlign = 'left'; }
+  }
+  const mm = Math.floor(ri.left / 60), ss = String(ri.left % 60).padStart(2, '0');
+  g.textAlign = 'center'; g.font = `900 ${small ? 22 : 30}px "Malgun Gothic", sans-serif`;
+  g.fillStyle = 'rgba(0,0,0,0.55)'; roundRect(g, VW / 2 - 70, 10, 140, small ? 38 : 46, [14, 14, 14, 14]); g.fill();
+  g.fillStyle = ri.phase === 'play' && ri.left <= 10 ? '#ff5252' : '#fff';
+  g.fillText(ri.phase === 'play' ? `⏱ ${mm}:${ss}` : '🏁 끝!', VW / 2, small ? 38 : 44);
+  if (Date.now() - Net.lastOk > 4000) {
+    g.font = 'bold 15px "Malgun Gothic", sans-serif'; g.fillStyle = '#ffab40';
+    g.fillText('📡 서버 연결 중…', VW / 2, small ? 66 : 78);
+  }
+  const mw = small ? 120 : 200, mh = mw * M.ph / M.pw;
+  drawMinimap(g, VW - mw - 16, 16, mw, mh, scene);
+  if (!small || VH > 500) {
+    const y = 16 + mh + 18;
+    g.fillStyle = 'rgba(0,0,0,0.55)'; roundRect(g, VW - mw - 22, y, mw + 12, 26 + Math.min(5, rank.length) * 22, [12, 12, 12, 12]); g.fill();
+    g.font = 'bold 14px "Malgun Gothic", sans-serif'; g.textAlign = 'left'; g.fillStyle = '#ffd54f';
+    g.fillText('🏆 순위', VW - mw - 12, y + 19);
+    rank.slice(0, 5).forEach((p, i) => {
+      const yy = y + 42 + i * 22;
+      g.fillStyle = p.color; g.beginPath(); g.arc(VW - mw - 6, yy - 5, 5, 0, 7); g.fill();
+      g.fillStyle = p.id === me.id ? '#ffd54f' : '#fff'; g.textAlign = 'left';
+      g.fillText(`${i + 1}. ${p.name}`, VW - mw + 4, yy);
+      g.textAlign = 'right'; g.fillText(p.sc, VW - 16, yy);
+    });
+  }
+  if (t - joinedAt < 12000 && !matchMedia('(pointer: coarse)').matches) {
+    g.globalAlpha = Math.min(1, (12000 - (t - joinedAt)) / 1500);
+    g.fillStyle = 'rgba(0,0,0,0.6)'; roundRect(g, VW / 2 - 230, VH - 70, 460, 48, [24, 24, 24, 24]); g.fill();
+    g.fillStyle = '#fff'; g.font = 'bold 18px "Malgun Gothic", sans-serif'; g.textAlign = 'center';
+    g.fillText('← ↑ ↓ → 운전   ·   스페이스바 = 방귀 뿡! 💨', VW / 2, VH - 40);
+    g.globalAlpha = 1;
+  }
+  if (me.stun > 0) {
+    g.fillStyle = 'rgba(120,160,0,0.18)'; g.fillRect(0, 0, VW, VH);
+    g.font = `900 ${small ? 28 : 40}px "Malgun Gothic", sans-serif`; g.textAlign = 'center';
+    g.lineWidth = 6; g.strokeStyle = '#000'; g.strokeText('으악 냄새! 😵', VW / 2, VH * 0.3); g.fillStyle = '#c6ff00'; g.fillText('으악 냄새! 😵', VW / 2, VH * 0.3);
+  }
+  if (ri.phase === 'result') {
+    drawPodium(g, VW, VH, rank, ri.left, '🏆 방귀왕 발표! 🏆');
+    const i = rank.findIndex(p => p.id === me.id);
+    g.fillStyle = '#fff'; g.font = `bold ${Math.min(20, VW / 30)}px "Malgun Gothic", sans-serif`; g.textAlign = 'center';
+    if (i >= 0) g.fillText(`나는 ${i + 1}등! (${score()}점 · 방귀 명중 ${hits()}번)`, VW / 2, VH * 0.87);
+  }
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

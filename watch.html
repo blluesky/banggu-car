@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>💨 방구차 뿡뿡 - 선생님 화면</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1b2a4a; color: #fff; font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; }
+  #wrap { display: flex; height: 100%; }
+  #stage { flex: 1; position: relative; }
+  canvas { position: absolute; inset: 0; }
+  #side { width: 300px; background: #0f1a33; padding: 16px; display: flex; flex-direction: column; gap: 12px; overflow: auto; }
+  h1 { margin: 0; font-size: 28px; }
+  .join { background: #fff; color: #222; border-radius: 14px; padding: 12px; text-align: center; }
+  .join small { color: #777; }
+  .join b { display: block; font-size: 19px; color: #ff6d00; word-break: break-all; margin: 4px 0; }
+  #timer { font-size: 44px; font-weight: 900; text-align: center; background: #000a; border-radius: 14px; padding: 6px; }
+  #count { text-align: center; color: #9ab; }
+  ol { margin: 0; padding: 0; list-style: none; }
+  li { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 8px; font-size: 17px; }
+  li:nth-child(odd) { background: #ffffff0d; }
+  li .dot { width: 14px; height: 14px; border-radius: 50%; flex: none; border: 1px solid #0006; }
+  li .n { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  li .s { font-weight: 900; color: #ffd54f; }
+  li .h { color: #c6ff00; font-size: 13px; }
+  button { font-family: inherit; font-size: 17px; font-weight: bold; padding: 10px; border: 0; border-radius: 12px; background: #ff9500; color: #fff; cursor: pointer; }
+  #sound { background: #334; }
+</style>
+<script src="config.js"></script>
+</head>
+<body>
+<div id="wrap">
+  <div id="stage"><canvas id="cv"></canvas></div>
+  <div id="side">
+    <h1>💨 방구차 뿡뿡</h1>
+    <div class="join"><small>인터넷 주소창에 입력해서 참가!</small><b id="addr"></b></div>
+    <div id="timer">-:--</div>
+    <div id="count"></div>
+    <ol id="rank"></ol>
+    <div style="flex:1"></div>
+    <button id="sound">🔇 소리 켜기</button>
+    <button id="restart">🔄 새 판 시작 (점수 초기화)</button>
+  </div>
+</div>
+<script src="core.js"></script>
+<script src="client.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const joinUrl = location.href.replace(/watch\.html.*$/, '').replace(/\?.*$/, '');
+$('addr').textContent = joinUrl.replace(/^https?:\/\//, '') + (new URLSearchParams(location.search).get('api') ? ' (?api=… 포함)' : '');
+if (!API) $('timer').textContent = 'config.js 설정 필요';
+$('sound').onclick = () => { audioOn(); fartSound(0.5); $('sound').textContent = '🔊 소리 켜짐'; };
+$('restart').onclick = async () => {
+  const pin = prompt('선생님 비밀번호를 입력하세요 (Code.gs 의 TEACHER_PIN)');
+  if (pin == null) return;
+  const r = await api({ a: 'restart', pin }).catch(() => ({ err: 'net' }));
+  alert(r.ok ? '새 판을 시작했어요!' : (r.err === 'pin' ? '비밀번호가 틀렸어요' : '실패했어요: ' + r.err));
+};
+async function loop() {
+  for (;;) {
+    const t0 = Date.now();
+    try { const d = await api({ a: 'sync' }); if (!d.err) absorb(d, null); } catch (e) { Net.ok = false; }
+    const w = 300 - (Date.now() - t0); if (w > 0) await new Promise(r => setTimeout(r, w));
+  }
+}
+if (API) loop();
+
+const cv = $('cv'), g = cv.getContext('2d');
+let VW = 0, VH = 0, DPR = 1;
+function resize() { const r = $('stage').getBoundingClientRect(); DPR = Math.min(devicePixelRatio || 1, 2); VW = r.width; VH = r.height; cv.width = VW * DPR; cv.height = VH * DPR; cv.style.width = VW + 'px'; cv.style.height = VH + 'px'; }
+addEventListener('resize', resize); resize();
+let lastList = '', lastT = performance.now();
+function frame() {
+  requestAnimationFrame(frame);
+  const t = performance.now(), dt = Math.min(0.05, (t - lastT) / 1000); lastT = t;
+  if (!Net.clock) return;
+  const ri = roundInfo();
+  const scene = buildScene(ri, null, null, null, dt);
+  const scale = Math.min(VW / MAP.pw, VH / MAP.ph) * 0.98;
+  const ox = (VW - MAP.pw * scale) / 2, oy = (VH - MAP.ph * scale) / 2;
+  g.setTransform(DPR, 0, 0, DPR, 0, 0); g.fillStyle = '#1b2a4a'; g.fillRect(0, 0, VW, VH);
+  g.setTransform(DPR * scale, 0, 0, DPR * scale, ox * DPR, oy * DPR);
+  drawWorld(g, { x0: 0, y0: 0, w: MAP.pw, h: MAP.ph }, scene, { nameSize: 15 });
+  const rank = ranking(null);
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  if (ri.phase === 'result') drawPodium(g, VW, VH, rank, ri.left, '🏆 오늘의 방귀왕! 🏆', 1.4);
+  if (Date.now() - Net.lastOk > 4000) { g.fillStyle = '#ffab40'; g.font = 'bold 18px sans-serif'; g.textAlign = 'center'; g.fillText('📡 서버 연결 중…', VW / 2, 30); }
+  const mm = Math.floor(ri.left / 60), ss = String(ri.left % 60).padStart(2, '0');
+  $('timer').textContent = ri.phase === 'play' ? `⏱ ${mm}:${ss}` : '🏁 결과 발표';
+  $('timer').style.color = ri.phase === 'play' && ri.left <= 10 ? '#ff5252' : '#fff';
+  $('count').textContent = `${ri.round}번째 판 · 참가자 ${rank.length}명 / ${Net.clock.max}명`;
+  const html = rank.map((p, i) => `<li><span>${i < 3 ? ['🥇', '🥈', '🥉'][i] : (i + 1) + '.'}</span><span class="dot" style="background:${esc(p.color)}"></span><span class="n">${esc(p.name)}</span><span class="h">💨${p.hc}</span><span class="s">${p.sc}</span></li>`).join('');
+  if (html !== lastList) { $('rank').innerHTML = html || '<li style="color:#9ab">아직 아무도 없어요. 주소로 들어오세요!</li>'; lastList = html; }
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
