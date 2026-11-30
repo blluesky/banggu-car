@@ -68,10 +68,10 @@
   </div>
   <button id="fartBtn">뿡!</button>
 </div>
-<script src="core.js?v=5"></script>
-<script src="draw.js?v=5"></script>
-<script src="net.js?v=5"></script>
-<script src="npc.js?v=5"></script>
+<script src="core.js?v=6"></script>
+<script src="draw.js?v=6"></script>
+<script src="net.js?v=6"></script>
+<script src="npc.js?v=6"></script>
 <script>
 const COLORS = ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#00c7be', '#32ade6', '#007aff', '#5856d6', '#af52de', '#ff2d55', '#a2845e', '#ffffff'];
 const $ = id => document.getElementById(id);
@@ -115,27 +115,32 @@ function join() {
 }
 function resetRound() {
   me.round = roundInfo().round;
-  const s = roadSpot(Math.random);
-  Object.assign(me, { x: s.x, y: s.y, dir: -1, want: -1, stun: 0, safe: 2, spin: 0, gas: CFG.GAS_MAX, regen: 0, cool: 0, big: 0,
+  const s = safeSpot(typeof npcsNow !== 'undefined' ? npcsNow : []);
+  Object.assign(me, { x: s.x, y: s.y, dir: -1, want: -1, stun: 0, safe: 3, spin: 0, gas: CFG.GAS_MAX, regen: 0, cool: 0, big: 0,
     farts: [], credit: {}, hb: {}, beans: 0, golds: 0, flags: 0, boost: 0, lives: 3, out: false });
   pending.clear();
   angles.delete(me.id);
 }
 function updateMusicBtn() { $('musicBtn').textContent = Music.on ? '🎵 음악 켜짐 (M)' : '🔇 음악 꺼짐 (M)'; }
 $('musicBtn').onclick = e => { musicToggle(); updateMusicBtn(); e.currentTarget.blur(); };
+// 나쁜 방귀차에게서 가장 먼 출발 자리
+function safeSpot(npcs) {
+  let best = null, bd = -1;
+  for (let i = 0; i < 14; i++) {
+    const sp = roadSpot(Math.random);
+    const d = Math.min(9999, ...(npcs || []).map(n => Math.hypot(n.x - sp.x, n.y - sp.y)));
+    if (d > bd) { bd = d; best = sp; }
+  }
+  return best;
+}
 function loseLife(npcs) {
   me.lives--;
   blip(220, 0.15, 'sawtooth', 0.4); setTimeout(() => blip(140, 0.3, 'sawtooth', 0.4), 140);
   if (me.lives <= 0) { me.out = true; popup(me.x, me.y - 30, '💀 아웃!', '#ff5252', true); return; }
   popup(me.x, me.y - 30, '💔 기회 -1', '#ff5252', true);
   // 나쁜 방귀차에게서 먼 곳으로 다시 시작
-  let best = null, bd = -1;
-  for (let i = 0; i < 12; i++) {
-    const sp = roadSpot(Math.random);
-    const d = Math.min(9999, ...npcs.map(n => Math.hypot(n.x - sp.x, n.y - sp.y)));
-    if (d > bd) { bd = d; best = sp; }
-  }
-  Object.assign(me, { x: best.x, y: best.y, dir: -1, want: -1, stun: 0, spin: 0, safe: 2.5 });
+  const best = safeSpot(npcs);
+  Object.assign(me, { x: best.x, y: best.y, dir: -1, want: -1, stun: 0, spin: 0, safe: 3 });
   cam.init = false;
 }
 function hits() { let n = 0; for (const k in me.credit) n += me.credit[k]; return n; }
@@ -203,14 +208,14 @@ function runNpcs(dt, ri) {
   const host = npcAmHost(me.id);
   if (host) {
     const now = Date.now(), targets = [], clouds = [];
-    if (!me.out) targets.push({ x: me.x, y: me.y });
+    if (!me.out && me.safe <= 0) targets.push({ x: me.x, y: me.y });
     for (const f of me.farts) clouds.push({ x: f.x, y: f.y, big: f.big, age: now - f.born });
     let n = 1;
     for (const p of activePeers()) {
       if (p.round !== ri.round) continue;
       n++;
       const pos = otherPos(p.id);
-      if (pos && !p.out) targets.push(pos);
+      if (pos && !p.out && pos.st !== 2) targets.push(pos);
       for (const f of p.farts.values()) clouds.push({ x: f.x, y: f.y, big: f.big, age: now - f.born });
     }
     npcSimulate(dt, ri, targets, clouds, n);
