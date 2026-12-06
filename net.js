@@ -1,4 +1,4 @@
-// 💨 방구차 뿡뿡 - 실시간 연결 (무료 공개 MQTT 중계 서버 사용, 설치/설정 없음)
+// 💨 방귀차 뿡뿡 - 실시간 연결 (무료 공개 MQTT 중계 서버 사용, 설치/설정 없음)
 'use strict';
 
 const params = new URLSearchParams(location.search);
