@@ -47,7 +47,7 @@
     <button id="go">출발! 뿡~</button>
     <p id="msg"></p>
     <div class="how">
-      🚗 <kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> 방향키로 운전 (자동차는 계속 달려요)<br>
+      🚗 <kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> 방향키 또는 <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 키로 운전 (자동차는 계속 달려요)<br>
       💨 <kbd>스페이스바</kbd> 방귀 뿡! 뒤에 방귀 구름이 생겨요<br>
       😵 친구가 내 방귀에 닿으면 <b>+30점</b><br>
       🚩 깃발 잡으면 <b>+50점</b> & 5초 동안 슝~ 빨라져요!<br>
@@ -171,7 +171,9 @@ Net.onEat = (m, won) => {
 };
 
 // ───── 조작 ─────
-const KEY = { ArrowRight: 0, ArrowDown: 1, ArrowLeft: 2, ArrowUp: 3, d: 0, s: 1, a: 2, w: 3, D: 0, S: 1, A: 2, W: 3 };
+const KEY = { ArrowRight: 0, ArrowDown: 1, ArrowLeft: 2, ArrowUp: 3, d: 0, s: 1, a: 2, w: 3, D: 0, S: 1, A: 2, W: 3, 'ㅇ': 0, 'ㄴ': 1, 'ㅁ': 2, 'ㅈ': 3, 'ㅉ': 3 };
+// 한글 입력 상태여도 W A S D 자리의 키로 움직이게 (키보드 위치 기준)
+const CODE = { KeyD: 0, KeyS: 1, KeyA: 2, KeyW: 3, ArrowRight: 0, ArrowDown: 1, ArrowLeft: 2, ArrowUp: 3 };
 function setDir(d) { if (me) me.want = d; }
 function fart() {
   const ri = roundInfo();
@@ -186,7 +188,8 @@ function fart() {
 }
 addEventListener('keydown', e => {
   if (!me) return;
-  if (e.key in KEY) { e.preventDefault(); setDir(KEY[e.key]); }
+  if (e.code in CODE) { e.preventDefault(); setDir(CODE[e.code]); }
+  else if (e.key in KEY) { e.preventDefault(); setDir(KEY[e.key]); }
   else if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) fart(); }
   else if (e.key === 'm' || e.key === 'M' || e.key === 'ㅡ') { musicToggle(); updateMusicBtn(); }
 });
@@ -344,9 +347,9 @@ function frame() {
   }
   if (t - joinedAt < 12000 && !matchMedia('(pointer: coarse)').matches) {
     g.globalAlpha = Math.min(1, (12000 - (t - joinedAt)) / 1500);
-    g.fillStyle = 'rgba(0,0,0,0.6)'; roundRect(g, VW / 2 - 230, VH - 70, 460, 48, [24, 24, 24, 24]); g.fill();
+    g.fillStyle = 'rgba(0,0,0,0.6)'; roundRect(g, VW / 2 - 280, VH - 70, 560, 48, [24, 24, 24, 24]); g.fill();
     g.fillStyle = '#fff'; g.font = 'bold 18px "Malgun Gothic", sans-serif'; g.textAlign = 'center';
-    g.fillText('← ↑ ↓ → 운전   ·   스페이스바 = 방귀 뿡! 💨', VW / 2, VH - 40);
+    g.fillText('← ↑ ↓ → 또는 W A S D 운전   ·   스페이스바 = 방귀 뿡! 💨', VW / 2, VH - 40);
     g.globalAlpha = 1;
   }
   if (me.stun > 0) {
@@ -390,7 +393,7 @@ function frame() {
     g.fillStyle = '#1565c0'; g.font = `900 ${small ? 18 : 22}px "Malgun Gothic", sans-serif`;
     g.fillText(`지금 ${rank.length}명이 모였어요`, VW / 2, by + (small ? 160 : 186));
     g.fillStyle = '#888'; g.font = `${small ? 13 : 15}px "Malgun Gothic", sans-serif`;
-    g.fillText(ri.after ? '지난 판 점수는 오른쪽 순위에서 볼 수 있어요' : '출발하면 방향키 / WASD 로 운전, 스페이스바로 방귀!', VW / 2, by + (small ? 188 : 218));
+    g.fillText(ri.after ? '지난 판 점수는 오른쪽 순위에서 볼 수 있어요' : '출발하면 방향키 또는 W A S D 로 운전, 스페이스바로 방귀!', VW / 2, by + (small ? 188 : 218));
   }
   if (ri.phase === 'count' || (ri.phase === 'play' && ri.elapsed < 1000)) {
     const go = ri.phase === 'play', txt = go ? '출발! 뿡~ 💨' : String(ri.left);
