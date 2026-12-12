@@ -108,43 +108,87 @@ function blip(freq, dur, type = 'sine', vol = 0.3) {
 
 // ───────── 그림 ─────────
 let mapCanvas = null;
+// 지도 테마: 길 색, 블록 테두리, 블록 안 색, 길 위 점무늬
+const THEME = {
+  park:   { road: '#e8a35c', dot: 'rgba(160,90,40,0.18)', edge: '#a0522d', block: '#3fb950' },
+  snow:   { road: '#c9d6e3', dot: 'rgba(255,255,255,0.55)', edge: '#7f97ae', block: '#f5f9fd' },
+  desert: { road: '#c98d4b', dot: 'rgba(110,60,20,0.2)', edge: '#8d5524', block: '#f0cd86' },
+  city:   { road: '#3b404c', dot: 'rgba(255,255,255,0.06)', edge: '#a3abb5', block: '#4a5160' },
+  beach:  { road: '#f4e0b0', dot: 'rgba(200,160,90,0.25)', edge: '#e9f7ff', block: '#2c9bd6' },
+  candy:  { road: '#ffd3e6', dot: 'rgba(255,255,255,0.6)', edge: '#ff6fae', block: '#a8f0e0' },
+};
 function getMapCanvas() {
   if (mapCanvas) return mapCanvas;
-  const M = MAP, T = M.tile, c = document.createElement('canvas');
+  const M = MAP, T = M.tile, c = document.createElement('canvas'), TH = THEME[M.th] || THEME.park;
   c.width = M.pw; c.height = M.ph;
   const g = c.getContext('2d');
   const road = (x, y) => x >= 0 && y >= 0 && x < M.w && y < M.h && M.t[y * M.w + x] === 1;
-  g.fillStyle = '#e8a35c'; g.fillRect(0, 0, c.width, c.height);
-  const r = mulberry(7);
-  g.fillStyle = 'rgba(160,90,40,0.18)';
+  g.fillStyle = TH.road; g.fillRect(0, 0, c.width, c.height);
+  const r = mulberry(7 + M.seed % 1000);
+  g.fillStyle = TH.dot;
   for (let i = 0; i < M.pw * M.ph / 900; i++) g.fillRect(r() * M.pw, r() * M.ph, 3, 3);
+  if (M.th === 'city') { // 차선
+    g.fillStyle = 'rgba(255,214,0,0.55)';
+    for (let y = 0; y < M.h; y++) for (let x = 0; x < M.w; x++) {
+      if (!road(x, y)) continue;
+      if (road(x, y + 1) && !road(x, y - 1) && road(x + 1, y) && road(x + 1, y + 1) && !road(x, y + 2) && x % 2 === 0) g.fillRect(x * T + 6, y * T + T - 2, T - 12, 4);
+      if (road(x + 1, y) && !road(x - 1, y) && road(x, y + 1) && road(x + 1, y + 1) && !road(x + 2, y) && y % 2 === 0) g.fillRect(x * T + T - 2, y * T + 6, 4, T - 12);
+    }
+  }
   const R = 14;
   for (let y = 0; y < M.h; y++) for (let x = 0; x < M.w; x++) {
     if (road(x, y)) continue;
     const px = x * T, py = y * T;
     const up = !road(x, y - 1) || y === 0, dn = !road(x, y + 1) || y === M.h - 1;
     const lf = !road(x - 1, y) || x === 0, rt = !road(x + 1, y) || x === M.w - 1;
-    g.fillStyle = '#a0522d';
+    g.fillStyle = TH.edge;
     roundRect(g, px, py, T, T, [!up && !lf ? R : 0, !up && !rt ? R : 0, !dn && !rt ? R : 0, !dn && !lf ? R : 0]); g.fill();
-    g.fillStyle = '#3fb950';
+    g.fillStyle = TH.block;
     roundRect(g, px + (lf ? 0 : 4), py + (up ? 0 : 4), T - (lf ? 0 : 4) - (rt ? 0 : 4), T - (up ? 0 : 4) - (dn ? 0 : 4),
       [!up && !lf ? R - 4 : 0, !up && !rt ? R - 4 : 0, !dn && !rt ? R - 4 : 0, !dn && !lf ? R - 4 : 0]); g.fill();
   }
+  const dot = (x, y, rr, col) => { g.fillStyle = col; g.beginPath(); g.arc(x, y, rr, 0, 7); g.fill(); };
+  const shadow = (x, y, w, h) => { g.fillStyle = 'rgba(0,0,0,0.15)'; g.beginPath(); g.ellipse(x + 3, y + 5, w, h, 0, 0, 7); g.fill(); };
+  const DECO = {
+    park(cx, cy, v, inner) {
+      if (v < 0.12 && inner) { shadow(cx, cy, 13, 9); dot(cx, cy, 12, '#1f7a35'); dot(cx - 3, cy - 3, 7, '#2ea043'); }
+      else if (v < 0.3) { g.fillStyle = ['#fff', '#ffeb3b', '#ff80ab', '#b388ff'][Math.floor(r() * 4)]; for (let k = 0; k < 4; k++) { g.beginPath(); g.arc(cx + Math.cos(k * 1.57) * 3, cy + Math.sin(k * 1.57) * 3, 2.2, 0, 7); g.fill(); } dot(cx, cy, 1.6, '#ff9800'); }
+      else if (v < 0.5) { g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(cx, cy, 2, 6); g.fillRect(cx + 4, cy + 1, 2, 5); }
+    },
+    snow(cx, cy, v, inner) {
+      if (v < 0.14 && inner) { shadow(cx, cy, 11, 7); g.fillStyle = '#2f5d4a'; g.beginPath(); g.moveTo(cx, cy - 14); g.lineTo(cx - 11, cy + 8); g.lineTo(cx + 11, cy + 8); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(cx, cy - 14); g.lineTo(cx - 5, cy - 4); g.lineTo(cx + 5, cy - 4); g.fill(); }
+      else if (v < 0.2 && inner) { shadow(cx, cy, 8, 5); dot(cx, cy + 3, 8, '#fff'); dot(cx, cy - 7, 5.5, '#fff'); dot(cx - 2, cy - 8, 1, '#222'); dot(cx + 2, cy - 8, 1, '#222'); g.fillStyle = '#ff7f2a'; g.fillRect(cx, cy - 7, 4, 1.6); }
+      else if (v < 0.4) { g.fillStyle = 'rgba(150,190,230,0.4)'; g.beginPath(); g.ellipse(cx, cy, 7, 4, r() * 3, 0, 7); g.fill(); }
+    },
+    desert(cx, cy, v, inner) {
+      if (v < 0.14 && inner) { shadow(cx, cy, 6, 4); g.fillStyle = '#2f8f46'; roundRect(g, cx - 3.5, cy - 14, 7, 22, [3.5, 3.5, 1, 1]); g.fill(); roundRect(g, cx - 10, cy - 8, 5, 10, [2.5, 2.5, 2, 2]); g.fill(); g.fillRect(cx - 7, cy - 1, 5, 3); roundRect(g, cx + 5, cy - 11, 5, 9, [2.5, 2.5, 2, 2]); g.fill(); g.fillRect(cx + 2, cy - 4, 5, 3); }
+      else if (v < 0.24) { shadow(cx, cy, 8, 5); g.fillStyle = '#a1683a'; g.beginPath(); g.ellipse(cx, cy, 8, 6, 0, 0, 7); g.fill(); g.fillStyle = '#c4874f'; g.beginPath(); g.ellipse(cx - 2, cy - 2, 4, 2.5, 0, 0, 7); g.fill(); }
+      else if (v < 0.4) { g.strokeStyle = 'rgba(160,100,40,0.35)'; g.lineWidth = 1.5; g.beginPath(); g.arc(cx, cy + 6, 8, 3.6, 5.8); g.stroke(); }
+    },
+    city(cx, cy, v, inner, x, y) {
+      // 건물 창문
+      if ((x + y) % 2 === 0) { g.fillStyle = ['#ffe082', '#80deea', '#ffab91', '#fff59d'][Math.floor(r() * 4)]; for (let k = 0; k < 4; k++) if (r() < 0.6) g.fillRect(x * CFG.TILE + 8 + (k % 2) * 14, y * CFG.TILE + 8 + Math.floor(k / 2) * 14, 8, 8); }
+      else if (v < 0.2 && inner) { dot(cx, cy, 6, '#2f3542'); dot(cx, cy, 2.5, '#ff5252'); }
+    },
+    beach(cx, cy, v, inner) {
+      if (v < 0.08 && inner) { // 작은 섬 + 야자수
+        dot(cx, cy + 4, 11, '#f4e0b0'); g.strokeStyle = '#7a4a22'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(cx, cy + 6); g.quadraticCurveTo(cx + 4, cy - 2, cx + 1, cy - 9); g.stroke();
+        g.fillStyle = '#1f9d4a'; for (let k = 0; k < 5; k++) { g.save(); g.translate(cx + 1, cy - 9); g.rotate(k * 1.25); g.beginPath(); g.ellipse(6, 0, 7, 2.2, 0.3, 0, 7); g.fill(); g.restore(); } }
+      else if (v < 0.13 && inner) { g.fillStyle = '#fff'; g.beginPath(); g.moveTo(cx - 9, cy + 2); g.lineTo(cx + 9, cy + 2); g.lineTo(cx + 6, cy + 7); g.lineTo(cx - 6, cy + 7); g.fill(); g.fillStyle = '#ff5252'; g.beginPath(); g.moveTo(cx, cy - 10); g.lineTo(cx, cy + 1); g.lineTo(cx + 7, cy + 1); g.fill(); }
+      else if (v < 0.45) { g.strokeStyle = 'rgba(255,255,255,0.45)'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(cx - 6, cy); g.quadraticCurveTo(cx - 3, cy - 3, cx, cy); g.quadraticCurveTo(cx + 3, cy + 3, cx + 6, cy); g.stroke(); }
+    },
+    candy(cx, cy, v, inner) {
+      if (v < 0.12 && inner) { g.fillStyle = '#fff'; g.fillRect(cx - 1.2, cy - 2, 2.4, 14); const cols = ['#ff4d8d', '#ffd54f', '#7c4dff', '#00c853']; dot(cx, cy - 6, 8, cols[Math.floor(r() * 4)]); g.strokeStyle = '#fff'; g.lineWidth = 1.6; g.beginPath(); g.arc(cx, cy - 6, 4.5, 0, 5); g.stroke(); }
+      else if (v < 0.22 && inner) { dot(cx, cy, 9, '#c68642'); dot(cx, cy, 7.5, ['#ff80ab', '#8d6e63', '#fff59d'][Math.floor(r() * 3)]); dot(cx, cy, 3, TH.block); for (let k = 0; k < 6; k++) { g.fillStyle = ['#fff', '#40c4ff', '#ffeb3b'][k % 3]; g.fillRect(cx + Math.cos(k) * 5.5, cy + Math.sin(k) * 5.5, 2, 1); } }
+      else if (v < 0.45) { g.fillStyle = ['#ff4d8d', '#ffd54f', '#7c4dff', '#40c4ff', '#00e676'][Math.floor(r() * 5)]; g.fillRect(cx, cy, 4, 2); }
+    },
+  };
+  const deco = DECO[M.th] || DECO.park;
   for (let y = 0; y < M.h; y++) for (let x = 0; x < M.w; x++) {
     if (road(x, y)) continue;
     const v = r(), cx = x * T + 10 + r() * 20, cy = y * T + 10 + r() * 20;
     const inner = !road(x - 1, y) && !road(x + 1, y) && !road(x, y - 1) && !road(x, y + 1);
-    if (v < 0.12 && inner) {
-      g.fillStyle = 'rgba(0,0,0,0.15)'; g.beginPath(); g.ellipse(cx + 3, cy + 5, 13, 9, 0, 0, 7); g.fill();
-      g.fillStyle = '#1f7a35'; g.beginPath(); g.arc(cx, cy, 12, 0, 7); g.fill();
-      g.fillStyle = '#2ea043'; g.beginPath(); g.arc(cx - 3, cy - 3, 7, 0, 7); g.fill();
-    } else if (v < 0.3) {
-      g.fillStyle = ['#fff', '#ffeb3b', '#ff80ab', '#b388ff'][Math.floor(r() * 4)];
-      for (let k = 0; k < 4; k++) { g.beginPath(); g.arc(cx + Math.cos(k * 1.57) * 3, cy + Math.sin(k * 1.57) * 3, 2.2, 0, 7); g.fill(); }
-      g.fillStyle = '#ff9800'; g.beginPath(); g.arc(cx, cy, 1.6, 0, 7); g.fill();
-    } else if (v < 0.5) {
-      g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(cx, cy, 2, 6); g.fillRect(cx + 4, cy + 1, 2, 5);
-    }
+    deco(cx, cy, v, inner, x, y);
   }
   mapCanvas = c;
   return c;

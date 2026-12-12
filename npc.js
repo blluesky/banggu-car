@@ -26,10 +26,11 @@ function onNpcMsg(m) {
   NPC.host = m.h; NPC.hostSeen = now;
   NPC.latest = m.n; NPC.latestRound = m.r;
   if (m.h === Net.myId) return;
+  const age = roundInfo().phase !== 'play' ? 0 : Net.synced && m.t ? Math.max(0, Math.min(600, sNow() - num(m.t))) : 100;
   m.n.slice(0, 8).forEach((s, i) => {
-    if (!NPC.buf[i]) NPC.buf[i] = [];
-    NPC.buf[i].push([now, num(s[0]), num(s[1]), num(s[2], 0), num(s[3])]);
-    while (NPC.buf[i].length > 2 && NPC.buf[i][1][0] < now - 2000) NPC.buf[i].shift();
+    if (!NPC.buf[i]) NPC.buf[i] = {};
+    NPC.buf[i].ref = predictCar(num(s[0]), num(s[1]), num(s[2], 0), num(s[3]) / 10, 0, NPC.SPEED_MUL, age);
+    followRef(NPC.buf[i]);
   });
   NPC.buf.length = Math.min(NPC.buf.length, m.n.length);
 }
@@ -131,24 +132,19 @@ function npcPublish(myId, ri) {
   NPC.host = myId; NPC.hostSeen = now;
   const n = NPC.list.map(n => [Math.round(n.x), Math.round(n.y), n.dir, Math.max(0, Math.round(n.stun * 10))]);
   NPC.latest = n; NPC.latestRound = ri.round;
-  pub('/npc', { h: myId, r: ri.round, n });
+  pub('/npc', { h: myId, r: ri.round, n, t: Math.round(sNow()) });
 }
 
 // 지금 화면에 보여줄 나쁜 방귀차들 [{x,y,d,stun}]
 function npcView(amHost, ri) {
   if (amHost) return NPC.list.map(n => ({ x: n.x, y: n.y, d: n.dir, stun: n.stun, spin: n.spin }));
+  const t = performance.now(), dt = Math.min(0.05, (t - (NPC.lastView || t)) / 1000); NPC.lastView = t;
   if (NPC.latestRound !== ri.round || Date.now() - NPC.hostSeen > 3000) return [];
-  const R = Date.now() - 180, out = [];
+  const out = [];
   for (const b of NPC.buf) {
-    if (!b || !b.length) continue;
-    let s = b[b.length - 1], pos = { x: s[1], y: s[2], d: s[3], stun: s[4] / 10 };
-    for (let i = 1; i < b.length; i++) if (b[i][0] >= R) {
-      const a = b[i - 1], c = b[i], k = Math.max(0, Math.min(1, (R - a[0]) / Math.max(1, c[0] - a[0])));
-      pos = Math.hypot(c[1] - a[1], c[2] - a[2]) > 150 ? { x: c[1], y: c[2], d: c[3], stun: c[4] / 10 }
-        : { x: a[1] + (c[1] - a[1]) * k, y: a[2] + (c[2] - a[2]) * k, d: c[3], stun: c[4] / 10 };
-      break;
-    }
-    out.push(pos);
+    if (!b || !b.gh) continue;
+    stepGhost(b, dt, ri.phase === 'play');
+    out.push({ x: b.gh.x, y: b.gh.y, d: b.gh.dir, stun: b.gh.stun, spin: b.gh.spin });
   }
   return out;
 }

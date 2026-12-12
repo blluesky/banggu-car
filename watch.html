@@ -25,6 +25,13 @@
   li .h { color: #c6ff00; font-size: 13px; }
   button { font-family: inherit; font-size: 17px; font-weight: bold; padding: 10px; border: 0; border-radius: 12px; background: #ff9500; color: #fff; cursor: pointer; }
   #sound { background: #334; }
+  #startBtn { background: linear-gradient(135deg, #00c853, #64dd17); font-size: 21px; padding: 16px 10px; box-shadow: 0 4px 16px #00e67655; }
+  #startBtn:disabled { background: #2e3b55; color: #8a97b0; box-shadow: none; cursor: default; font-size: 17px; }
+  #stopBtn { background: #c62828; }
+  #stopBtn:disabled { display: none; }
+  #mapSel { font-family: inherit; font-size: 16px; font-weight: bold; padding: 9px; border-radius: 12px; border: 0; background: #1f2d4f; color: #fff; }
+  #mapName { text-align: center; font-size: 15px; color: #9ab; }
+  #state { text-align: center; font-weight: bold; color: #ffd54f; font-size: 15px; }
 </style>
 <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script src="https://blluesky.github.io/changui-edu/portal-bar.js" data-mode="float" defer></script>
@@ -40,25 +47,39 @@
     <ol id="rank"></ol>
     <div style="flex:1"></div>
     <button id="sound">🔇 소리·음악 켜기</button>
-    <button id="restart">🔄 새 판 시작 (점수 초기화)</button>
+    <div id="state"></div>
+    <select id="mapSel" title="다음 판 지도"></select>
+    <div id="mapName"></div>
+    <button id="startBtn">▶ 출발 승인! (모두 함께 시작)</button>
+    <button id="stopBtn">⏹ 이번 판 끝내기</button>
   </div>
 </div>
-<script src="core.js?v=8"></script>
-<script src="draw.js?v=8"></script>
-<script src="net.js?v=8"></script>
-<script src="npc.js?v=8"></script>
+<script src="core.js?v=10"></script>
+<script src="draw.js?v=10"></script>
+<script src="net.js?v=10"></script>
+<script src="npc.js?v=10"></script>
 <script>
 const $ = id => document.getElementById(id);
 const joinUrl = location.origin + location.pathname.replace(/watch\.html$/, '') + (ROOM !== 'main' ? '?room=' + ROOM : '');
 $('addr').textContent = joinUrl.replace(/^https?:\/\//, '');
 $('sound').onclick = () => { if (Music.on) { musicStop(); $('sound').textContent = '🔇 소리·음악 켜기'; } else { audioOn(); fartSound(0.5); musicStart(); $('sound').textContent = '🎵 소리·음악 켜짐 (끄기)'; } };
-$('restart').onclick = () => { if (confirm('지금 판을 끝내고 새로 시작할까요? (모든 점수가 0점이 돼요)')) restartAll(); };
-if (typeof mqtt === 'undefined') $('timer').textContent = '인터넷 확인!'; else netStart('watch-' + Math.random().toString(36).slice(2, 8));
+$('startBtn').onclick = () => {
+  const ri = roundInfo();
+  if (ri.phase === 'play' && !confirm('지금 판을 끝내고 새 판을 바로 시작할까요? (점수는 0점부터 다시)')) return;
+  if (!Net.connected) { alert('아직 서버에 연결되지 않았어요. 잠시 뒤 다시 눌러 주세요.'); return; }
+  teacherStart($('mapSel').value); audioOn(); fartSound(0.5);
+};
+$('mapSel').innerHTML = '<option value="auto">🎲 판마다 다른 지도</option>' + MAPS.map((m, i) => `<option value="${i}">🗺️ ${m.name}</option>`).join('');
+$('mapSel').value = localStorage.getItem('bg_map_pick') || 'auto';
+$('mapSel').onchange = () => localStorage.setItem('bg_map_pick', $('mapSel').value);
+$('stopBtn').onclick = () => { if (confirm('이번 판을 지금 끝낼까요? (결과 없이 기다리는 화면으로 돌아가요)')) teacherStop(); };
+if (typeof mqtt === 'undefined') $('timer').textContent = '인터넷 확인!';
+else { netStart('watch-' + Math.random().toString(36).slice(2, 8)); setInterval(publishClock, 1000); }
 const cv = $('cv'), g = cv.getContext('2d');
 let VW = 0, VH = 0, DPR = 1;
 function resize() { const r = $('stage').getBoundingClientRect(); DPR = Math.min(devicePixelRatio || 1, 2); VW = r.width; VH = r.height; cv.width = VW * DPR; cv.height = VH * DPR; cv.style.width = VW + 'px'; cv.style.height = VH + 'px'; }
 addEventListener('resize', resize); resize();
-let lastList = '', lastT = performance.now();
+let lastList = '', lastT = performance.now(), lastCnt = -1;
 function frame() {
   requestAnimationFrame(frame);
   const t = performance.now(), dt = Math.min(0.05, (t - lastT) / 1000); lastT = t;
@@ -72,9 +93,37 @@ function frame() {
   const rank = ranking(ri, null);
   g.setTransform(DPR, 0, 0, DPR, 0, 0);
   if (ri.phase === 'result') drawPodium(g, VW, VH, rank, ri.left, '🏆 오늘의 방귀왕! 🏆', 1.4);
+  if (ri.phase === 'wait') {
+    g.fillStyle = 'rgba(10,20,50,0.6)'; g.fillRect(0, 0, VW, VH);
+    const s2 = Math.min(1.4, VW / 700);
+    g.textAlign = 'center'; g.fillStyle = '#ffd54f'; g.font = `900 ${46 * s2}px "Malgun Gothic", sans-serif`;
+    g.fillText('⏳ 친구들이 모이는 중' + '.'.repeat(1 + Math.floor(t / 500) % 3), VW / 2, VH * 0.36);
+    g.fillStyle = '#fff'; g.font = `900 ${80 * s2}px "Malgun Gothic", sans-serif`;
+    g.fillText(`${rank.length}명`, VW / 2, VH * 0.36 + 100 * s2);
+    g.font = `bold ${24 * s2}px "Malgun Gothic", sans-serif`; g.fillStyle = '#c6ff00';
+    g.fillText('모두 들어오면 오른쪽 ▶ 출발 승인! 을 눌러 주세요', VW / 2, VH * 0.36 + 160 * s2);
+    g.fillStyle = '#9ab'; g.font = `bold ${20 * s2}px "Malgun Gothic", sans-serif`;
+    g.fillText('다음 지도: ' + ($('mapSel').value === 'auto' ? '🎲 출발할 때 골라져요' : MAPS[+$('mapSel').value].name), VW / 2, VH * 0.36 + 200 * s2);
+  }
+  if (ri.phase === 'count' || (ri.phase === 'play' && ri.elapsed < 1000)) {
+    const go = ri.phase === 'play', txt = go ? '출발! 💨' : String(ri.left);
+    const k = go ? ri.elapsed / 1000 : 1 - ((-ri.elapsed) % 1000) / 1000;
+    g.save(); g.globalAlpha = go ? 1 - k : 1; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 12; g.strokeStyle = '#000';
+    g.font = `900 ${(go ? 110 : 220) * Math.min(1, VW / 900) * (1 + 0.25 * (1 - k))}px "Malgun Gothic", sans-serif`;
+    g.strokeText(txt, VW / 2, VH / 2); g.fillStyle = go ? '#c6ff00' : '#ffd54f'; g.fillText(txt, VW / 2, VH / 2);
+    if (!go) { g.font = `900 ${40 * Math.min(1, VW / 900)}px "Malgun Gothic", sans-serif`; g.lineWidth = 8; g.strokeText('🗺️ ' + MAP.name, VW / 2, VH / 2 + 150 * Math.min(1, VW / 900)); g.fillStyle = '#fff'; g.fillText('🗺️ ' + MAP.name, VW / 2, VH / 2 + 150 * Math.min(1, VW / 900)); }
+    g.restore();
+  }
+  const cnt = ri.phase === 'count' ? ri.left : -1;
+  if (cnt !== lastCnt) { if (cnt > 0) blip(523, 0.15, 'square', 0.3); else if (lastCnt > 0) blip(1047, 0.35, 'square', 0.35); lastCnt = cnt; }
   if (!Net.connected) { g.fillStyle = '#ffab40'; g.font = 'bold 18px sans-serif'; g.textAlign = 'center'; g.fillText('📡 서버 연결 중…', VW / 2, 30); }
   const mm = Math.floor(ri.left / 60), ss = String(ri.left % 60).padStart(2, '0');
-  $('timer').textContent = ri.phase === 'play' ? `⏱ ${mm}:${ss}` : '🏁 결과 발표';
+  $('timer').textContent = ri.phase === 'play' ? `⏱ ${mm}:${ss}` : ri.phase === 'result' ? '🏁 결과 발표' : ri.phase === 'count' ? `준비 ${ri.left}` : '⏳ 대기 중';
+  const canStart = ri.phase === 'wait' || ri.phase === 'result';
+  $('startBtn').disabled = !canStart; $('startBtn').textContent = canStart ? (Net.game.n ? '▶ 다음 판 출발 승인!' : '▶ 출발 승인! (모두 함께 시작)') : (ri.phase === 'count' ? '⏳ 곧 출발해요…' : '🏁 경기 중…');
+  $('stopBtn').disabled = !(ri.phase === 'play' || ri.phase === 'count');
+  $('mapName').textContent = '지금 지도: ' + MAP.name;
+  $('state').textContent = ri.phase === 'wait' ? (Net.game.n ? `${Net.game.n}판 끝 · 다음 판을 기다려요` : '학생들이 들어오면 출발을 승인해요') : ri.phase === 'result' ? '시상대 · 바로 다음 판을 시작할 수도 있어요' : `${Net.game.n}판 진행 중`;
   $('timer').style.color = ri.phase === 'play' && ri.left <= 10 ? '#ff5252' : '#fff';
   $('count').textContent = `${ROOM === 'main' ? '' : ROOM + ' · '}참가자 ${rank.length}명 / ${RULE.MAX}명`;
   const html = rank.map((p, i) => `<li><span>${i < 3 ? ['🥇', '🥈', '🥉'][i] : (i + 1) + '.'}</span><span class="dot" style="background:${esc(p.color)}"></span><span class="n">${esc(p.name)}${p.out ? ' 💀' : ' ' + '❤️'.repeat(Math.max(0, p.lives))}</span><span class="h">💨${p.hc}</span><span class="s">${p.sc}</span></li>`).join('');

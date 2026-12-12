@@ -16,10 +16,19 @@ function mulberry(a) {
   };
 }
 
-// ───────── 지도 ─────────
-const MAP = (() => {
-  const P = 6, NX = 9, NY = 7, W = (NX - 1) * P + 2, H = (NY - 1) * P + 2;
-  const rnd = mulberry(20261130);
+// ───────── 지도 (여러 가지) ─────────
+// P: 블록 크기(칸), NX·NY: 길 교차점 수, cut: 막힌 길 비율, plaza: 확 트인 광장 수, th: 꾸미기 테마
+const MAPS = [
+  { name: '🌳 공원 마을', seed: 20261130, P: 6, NX: 9, NY: 7, cut: 0.33, plaza: 0, th: 'park' },
+  { name: '❄️ 눈꽃 마을', seed: 7311, P: 6, NX: 9, NY: 7, cut: 0.25, plaza: 2, th: 'snow' },
+  { name: '🏜️ 사막 미로', seed: 4402, P: 6, NX: 9, NY: 7, cut: 0.45, plaza: 0, th: 'desert' },
+  { name: '🌃 밤의 도시', seed: 9128, P: 5, NX: 11, NY: 8, cut: 0.2, plaza: 1, th: 'city' },
+  { name: '🏝️ 바닷가 섬', seed: 5550, P: 7, NX: 8, NY: 6, cut: 0.3, plaza: 1, th: 'beach' },
+  { name: '🍭 사탕 나라', seed: 3131, P: 6, NX: 9, NY: 7, cut: 0.38, plaza: 2, th: 'candy' },
+];
+function makeMap(def, idx) {
+  const P = def.P, NX = def.NX, NY = def.NY, W = (NX - 1) * P + 2, H = (NY - 1) * P + 2;
+  const rnd = mulberry(def.seed);
   const t = new Uint8Array(W * H);
   const setRect = (x0, y0, w, h, v) => { for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) t[y * W + x] = v; };
   for (let j = 0; j < NY; j++) setRect(0, j * P, W, 2, 1);
@@ -48,7 +57,7 @@ const MAP = (() => {
   const order = segs.map((s, k) => [rnd(), k]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
   let removed = 0;
   for (const k of order) {
-    if (removed >= segs.length * 0.33) break;
+    if (removed >= segs.length * def.cut) break;
     const s = segs[k];
     s.on = false;
     if (degree(...s.a) < 2 || degree(...s.b) < 2 || !connected()) { s.on = true; continue; }
@@ -56,10 +65,26 @@ const MAP = (() => {
     if (s.h) setRect(s.a[0] * P + 2, s.a[1] * P, P - 2, 2, 0);
     else setRect(s.a[0] * P, s.a[1] * P + 2, 2, P - 2, 0);
   }
+  // 광장: 블록 하나를 통째로 길로 (확 트인 곳)
+  for (let k = 0; k < def.plaza; k++) {
+    const i = 1 + Math.floor(rnd() * (NX - 3)), j = 1 + Math.floor(rnd() * (NY - 3));
+    setRect(i * P + 2, j * P + 2, P - 2, P - 2, 1);
+    setRect(i * P, j * P + 2, 2, P - 2, 1); setRect(i * P + 2, j * P, P - 2, 2, 1);
+    setRect((i + 1) * P, j * P + 2, 2, P - 2, 1); setRect(i * P + 2, (j + 1) * P, P - 2, 2, 1);
+  }
   const road = [];
   for (let i = 0; i < t.length; i++) if (t[i]) road.push(i);
-  return { w: W, h: H, t, tile: CFG.TILE, pw: W * CFG.TILE, ph: H * CFG.TILE, road };
-})();
+  return { w: W, h: H, t, tile: CFG.TILE, pw: W * CFG.TILE, ph: H * CFG.TILE, road, idx, name: def.name, th: def.th, seed: def.seed };
+}
+let MAP = makeMap(MAPS[0], 0);
+// 지도 바꾸기 (선생님 화면이 정한 지도로)
+function setMap(i) {
+  i = Math.max(0, Math.min(MAPS.length - 1, Number(i) | 0));
+  if (MAP.idx === i) return false;
+  MAP = makeMap(MAPS[i], i);
+  if (typeof resetMapCaches === 'function') resetMapCaches();
+  return true;
+}
 
 function isRoadPx(px, py) {
   const tx = Math.floor(px / CFG.TILE), ty = Math.floor(py / CFG.TILE);
