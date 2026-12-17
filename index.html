@@ -74,10 +74,10 @@
   <button id="fartBtn">뿡!</button>
   <div id="swipeHint">👆 버튼을 누르거나 화면을 밀어서 운전해요</div>
 </div>
-<script src="core.js?v=10"></script>
-<script src="draw.js?v=10"></script>
-<script src="net.js?v=10"></script>
-<script src="npc.js?v=10"></script>
+<script src="core.js?v=11"></script>
+<script src="draw.js?v=11"></script>
+<script src="net.js?v=11"></script>
+<script src="npc.js?v=11"></script>
 <script>
 const COLORS = ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#00c7be', '#32ade6', '#007aff', '#5856d6', '#af52de', '#ff2d55', '#a2845e', '#ffffff'];
 const $ = id => document.getElementById(id);
@@ -230,6 +230,10 @@ let lastT = performance.now();
 let npcsNow = [];
 function runNpcs(dt, ri) {
   const host = npcAmHost(me.id);
+  // 운전 담당이 바뀌는 순간: 보이던 위치에서 그대로 이어받기/넘겨주기
+  if (host && !NPC.wasHost) npcTakeover(ri);
+  if (!host && NPC.wasHost) npcHandoff();
+  NPC.wasHost = host;
   if (host) {
     const now = Date.now(), targets = [], clouds = [];
     if (!me.out && me.safe <= 0) targets.push({ x: me.x, y: me.y });

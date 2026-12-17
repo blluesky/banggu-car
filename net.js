@@ -148,16 +148,18 @@ function mkCar(x, y, d, mul) { return { x, y, dir: d, want: d, stun: 0, safe: 0,
 function advanceCar(c, sec) { let t = Math.min(sec, 0.6); while (t > 1e-4) { const h = Math.min(t, 1 / 60); stepCar(c, h); t -= h; } }
 function predictCar(x, y, d, stun, boost, mul, ageMs) { const c = mkCar(x, y, d, mul); c.stun = stun; c.boost = boost; advanceCar(c, ageMs / 1000); return c; }
 // o = { ref, gh }: ref 는 받은 값으로 예측한 위치, gh 는 화면에 그리는 차
-function followRef(o) {
+function followRef(o, snap) {
   const r = o.ref;
-  if (!o.gh || Math.hypot(r.x - o.gh.x, r.y - o.gh.y) > 160) { o.gh = Object.assign({}, r); return; }
+  if (!o.gh || Math.hypot(r.x - o.gh.x, r.y - o.gh.y) > (snap || 160)) { o.gh = Object.assign({}, r); return; }
   o.gh.dir = r.dir; o.gh.want = r.dir; o.gh.stun = r.stun; o.gh.boost = r.boost; o.gh.mul = r.mul;
 }
 function stepGhost(o, dt, move) {
   if (!o.ref || !o.gh) return;
   if (move !== false) { stepCar(o.ref, dt); stepCar(o.gh, dt); }
-  const k = 1 - Math.exp(-dt / 0.12);
-  o.gh.x += (o.ref.x - o.gh.x) * k; o.gh.y += (o.ref.y - o.gh.y) * k;
+  // 차이를 부드럽게 줄이되, 한 번에 너무 많이 옮기지 않아요(순간이동처럼 보이지 않게, 최대 초당 520px)
+  const k = 1 - Math.exp(-dt / 0.12), ex = (o.ref.x - o.gh.x) * k, ey = (o.ref.y - o.gh.y) * k, m = Math.hypot(ex, ey), cap = 520 * dt;
+  const f = m > cap ? cap / m : 1;
+  o.gh.x += ex * f; o.gh.y += ey * f;
 }
 function tickGhosts(dt) { const play = roundInfo().phase === 'play'; for (const p of Net.peers.values()) stepGhost(p, dt, play && p.hv !== 0 && !p.out); }
 function prunePeers() {

@@ -30,7 +30,7 @@ function onNpcMsg(m) {
   m.n.slice(0, 8).forEach((s, i) => {
     if (!NPC.buf[i]) NPC.buf[i] = {};
     NPC.buf[i].ref = predictCar(num(s[0]), num(s[1]), num(s[2], 0), num(s[3]) / 10, 0, NPC.SPEED_MUL, age);
-    followRef(NPC.buf[i]);
+    followRef(NPC.buf[i], 420);
   });
   NPC.buf.length = Math.min(NPC.buf.length, m.n.length);
 }
@@ -71,6 +71,19 @@ function spawnNpc(round, k) {
 
 // 운전 담당만 실행: 나쁜 방귀차 움직이기
 // targets: [{x,y}] (살아있는 플레이어들), clouds: [{x,y,age,big}]
+// 운전을 넘겨받을 때: 지금 화면에 보이던 위치(부드럽게 따라가던 위치)에서 그대로 이어서 달려요 → 순간이동 없음
+function npcTakeover(ri) {
+  const src = NPC.buf.filter(b => b && b.gh);
+  if (NPC.latestRound !== ri.round || (!src.length && !NPC.latest)) return;
+  NPC.round = ri.round;
+  const prev = NPC.list;
+  NPC.list = (src.length ? src.map(b => [b.gh.x, b.gh.y, b.gh.dir, b.gh.stun]) : NPC.latest.map(s => [s[0], s[1], s[2], s[3] / 10]))
+    .map((s, k) => Object.assign(spawnNpc(ri.round, k), { x: s[0], y: s[1], dir: s[2], want: s[2] >= 0 ? s[2] : k % 4, stun: Math.max(0, s[3] || 0), safe: Math.max(0, s[3] || 0), field: prev[k] && prev[k].field || null }));
+}
+// 운전을 넘겨줄 때: 내가 운전하던 위치에서 이어서 보여 줘요
+function npcHandoff() {
+  NPC.buf = NPC.list.map(n => { const c = mkCar(n.x, n.y, n.dir, NPC.SPEED_MUL); c.want = n.dir; c.stun = n.stun; return { ref: Object.assign({}, c), gh: c }; });
+}
 function npcSimulate(dt, ri, targets, clouds, nPlayers) {
   if (NPC.round !== ri.round) {
     NPC.round = ri.round;
@@ -139,7 +152,7 @@ function npcPublish(myId, ri) {
 function npcView(amHost, ri) {
   if (amHost) return NPC.list.map(n => ({ x: n.x, y: n.y, d: n.dir, stun: n.stun, spin: n.spin }));
   const t = performance.now(), dt = Math.min(0.05, (t - (NPC.lastView || t)) / 1000); NPC.lastView = t;
-  if (NPC.latestRound !== ri.round || Date.now() - NPC.hostSeen > 3000) return [];
+  if (NPC.latestRound !== ri.round || Date.now() - NPC.hostSeen > 6000) return [];
   const out = [];
   for (const b of NPC.buf) {
     if (!b || !b.gh) continue;
