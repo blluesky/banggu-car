@@ -9,6 +9,7 @@
   #wrap { display: flex; height: 100%; }
   #stage { flex: 1; position: relative; }
   canvas { position: absolute; inset: 0; }
+  @media (max-width: 900px) and (orientation: portrait) { #wrap { flex-direction: column; } #side { width: auto !important; max-height: 46vh; } #stage { min-height: 50vh; } }
   #side { width: 300px; background: #0f1a33; padding: 16px; display: flex; flex-direction: column; gap: 12px; overflow: auto; }
   h1 { margin: 0; font-size: 28px; }
   .join { background: #fff; color: #222; border-radius: 14px; padding: 12px; text-align: center; }
