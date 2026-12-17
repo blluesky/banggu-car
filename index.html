@@ -109,7 +109,8 @@ function join() {
     $('join').style.display = 'none';
     if (matchMedia('(pointer: coarse)').matches) $('touch').style.display = 'block';
     document.activeElement && document.activeElement.blur();
-    setInterval(publish, 110);
+    // 사람이 많으면(25명 넘게) 조금 덜 자주 보내서 서버가 버티게 해요. 화면 속 차는 예측으로 부드럽게 움직여요.
+    (function pubLoop() { publish(); setTimeout(pubLoop, Net.peers.size > 25 ? 170 : 110); })();
     $('musicBtn').style.display = 'block';
     if (localStorage.getItem('bg_music') !== '0') musicStart();
     updateMusicBtn();

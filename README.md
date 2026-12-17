@@ -1,6 +1,6 @@
 # 💨 방귀차 뿡뿡
 
-최대 20명이 함께 즐기는 실시간 방귀 자동차 게임이에요. 설치나 설정 없이 주소만 열면 바로 할 수 있어요.
+최대 50명이 함께 즐기는 실시간 방귀 자동차 게임이에요. 설치나 설정 없이 주소만 열면 바로 할 수 있어요.
 
 - 학생 참가: https://blluesky.github.io/banggu-car/
 - 선생님 전체 화면: https://blluesky.github.io/banggu-car/watch.html

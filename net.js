@@ -5,7 +5,7 @@ const params = new URLSearchParams(location.search);
 const ROOM = (params.get('room') || 'main').replace(/[^\w가-힣-]/g, '').slice(0, 20) || 'main';
 const BROKER = params.get('broker') || 'wss://broker.emqx.io:8084/mqtt';
 const TOPIC = 'bangguchar-k7q2/' + ROOM;
-const RULE = { ROUND_SEC: 180, RESULT_SEC: 12, MAX: 20, BEANS: 45, FLAGS: 6 };
+const RULE = { ROUND_SEC: 180, RESULT_SEC: 12, MAX: 50, BEANS: 45, FLAGS: 6 };
 const NSLOT = RULE.BEANS + RULE.FLAGS; // 콩 0~44, 깃발 45~50
 const COUNT_MS = 3500; // 선생님이 출발을 누른 뒤 모두 함께 3, 2, 1
 const Pop = []; // 떠오르는 글자
@@ -108,7 +108,7 @@ function onState(m) {
   const now = Date.now();
   let p = Net.peers.get(m.id);
   if (!p) {
-    if (Net.peers.size >= 40) return;
+    if (Net.peers.size >= 60) return;
     p = { id: m.id, buf: [], farts: new Map() }; Net.peers.set(m.id, p);
   }
   p.name = String(m.n || '?').slice(0, 8); p.color = /^#[0-9a-f]{3,8}$/i.test(m.c) ? m.c : '#888';
